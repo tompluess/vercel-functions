@@ -62,7 +62,7 @@ DEFAULT_API_SCOPES = [
     "contact_edit",     # /2.0/contact[/search]
     "kb_invoice_edit",  # /2.0/kb_invoice (+ /issue, /comment)
     "kb_bill_edit",     # /4.0/purchase/bills
-    "accounting",       # /2.0/accounts/search, /4.0/payment/outgoing-payments
+    "accounting",       # /2.0/accounts/search, /3.0/taxes, /4.0/payment/outgoing-payments
     "note_edit",        # comments
     "file",             # /3.0/files upload
 ]

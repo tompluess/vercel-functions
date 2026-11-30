@@ -40,6 +40,16 @@ INVOICE_UNIT_ID = 1    # "pcs"
 DEFAULT_BOOKING_ACCOUNT_NO = "4000"
 DEFAULT_TAX_ID = 10
 
+# Bexio tax *codes* booked on 0% bills. Codes rather than numeric tax ids:
+# they're what the operator sees in Bexio's UI, and the id is looked up via
+# `GET /3.0/taxes`.
+VAT_EXEMPT_TAX_CODE = "VSF"
+# Bezugsteuer (reverse charge). The VAT return separates material/services
+# (Ziffer 400) from investments and other operating expense (Ziffer 405), so
+# the code follows the booking account: 4xxx is material/services.
+REVERSE_CHARGE_TAX_CODE_MATERIAL = "BZM81"
+REVERSE_CHARGE_TAX_CODE_OPERATING = "BZB81"
+
 # Default revenue account for invoices when no project label matches.
 DEFAULT_REVENUE_ACCOUNT_NO = "3210"
 

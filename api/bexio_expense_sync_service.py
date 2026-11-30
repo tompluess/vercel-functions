@@ -10,6 +10,8 @@ Mirrors the n8n "Sync expenses from Moco to Bexio" workflow:
   3. Skip if the Moco Purchase carries no booking account (no
      items[0].category.credit_account).
   4. Look up the Bexio booking account by account_no (falls back to defaults).
+     Its default tax is the bill's tax, except on a 0% purchase, which gets
+     "VSF", or a Bezugsteuer code if reverse charge (see `_resolve_tax_id`).
   5. Check Bexio for an existing bill (vendor + vendor_ref). If found and not
      DRAFT, skip (n8n's "bill closed" branch); otherwise update.
   6. Upload the Moco attachment to Bexio if there's a `file_url` and the
@@ -35,7 +37,10 @@ from api.bexio_config import (
     DEFAULT_BOOKING_ACCOUNT_NO,
     DEFAULT_TAX_ID,
     OWNER_ID,
+    REVERSE_CHARGE_TAX_CODE_MATERIAL,
+    REVERSE_CHARGE_TAX_CODE_OPERATING,
     USER_ID,
+    VAT_EXEMPT_TAX_CODE,
     manual_bank_account_id,
     outgoing_payment_sender,
 )
@@ -140,9 +145,14 @@ class BexioExpenseSyncService:
                     "bill_id": existing_bill.get("id"),
                     "status": existing_bill.get("status")}
 
+        # Before the upload: a 5xx here propagates for a Moco retry, which
+        # would otherwise leave an orphaned file in Bexio each time.
+        tax_id = self._resolve_tax_id(body, account)
+
         attachment_uuid = self._maybe_upload_attachment(body, existing_bill)
 
         payload = self._build_bill_payload(body, contact, account,
+                                           tax_id=tax_id,
                                            attachment_uuid=attachment_uuid,
                                            existing_bill=existing_bill)
 
@@ -195,6 +205,44 @@ class BexioExpenseSyncService:
         fallback = self._bexio.search_account_by_no(DEFAULT_BOOKING_ACCOUNT_NO)
         return fallback[0] if fallback else {"id": None, "tax_id": DEFAULT_TAX_ID}
 
+    # --- tax lookup ---------------------------------------------------------
+
+    def _resolve_tax_id(self, body: dict, account: dict) -> int | None:
+        """The Bexio tax id for the bill's line item.
+
+        Normally the booking account's own default. That default knows
+        nothing about the purchase, so a 0% one would come out with no code
+        (account without a default) or a wrong one (account defaulting to
+        8.1%); those get the code from `_zero_rate_tax_code` instead.
+
+        When the code can't be resolved, the account default stands and a
+        Telegram alert asks for a manual fix: an incomplete bill beats a
+        missing one. Transient failures (5xx, unreachable) propagate so Moco
+        retries; nothing has been written to the bill yet.
+        """
+        account_tax_id = account.get("tax_id", DEFAULT_TAX_ID)
+        code = _zero_rate_tax_code(body, account)
+        if code is None:
+            return account_tax_id
+        try:
+            taxes = self._bexio.list_active_taxes()
+        except urlerror.HTTPError as e:
+            if e.code >= 500:
+                raise
+            err_body = e.read().decode("utf-8", errors="replace")[:500]
+            logger.warning("expense sync: tax lookup failed source_id=%s "
+                           "status=%s body=%s", body.get("id"), e.code, err_body)
+            self._notify_tax_code_missing(body, code, f"{e.code} {err_body}")
+            return account_tax_id
+        for tax in taxes:
+            if tax.get("code") == code:
+                return tax["id"]
+        logger.warning("expense sync: no active tax with code %s in Bexio "
+                       "source_id=%s", code, body.get("id"))
+        self._notify_tax_code_missing(
+            body, code, f"no active tax with code {code} in Bexio")
+        return account_tax_id
+
     # --- bill lookup --------------------------------------------------------
 
     def _find_existing_bill(self, vendor: str, vendor_ref: str | None) -> dict | None:
@@ -229,6 +277,7 @@ class BexioExpenseSyncService:
     # --- bill payload -------------------------------------------------------
 
     def _build_bill_payload(self, body: dict, contact: dict, account: dict, *,
+                            tax_id: int | None,
                             attachment_uuid: str | None,
                             existing_bill: dict | None) -> dict:
         iban = _moco_iban(body)
@@ -245,7 +294,7 @@ class BexioExpenseSyncService:
             "title": line_title,
             "amount": first_item.get("gross_total"),
             "booking_account_id": account.get("id"),
-            "tax_id": account.get("tax_id", DEFAULT_TAX_ID),
+            "tax_id": tax_id,
         }
 
         payload: dict[str, Any] = {
@@ -406,6 +455,21 @@ class BexioExpenseSyncService:
             f"- Link to Moco: {self._purchase_url(body.get('id'))}"
         )
 
+    def _notify_tax_code_missing(self, body: dict, code: str,
+                                 reason: str) -> None:
+        if not self._telegram:
+            return
+        company = (body.get("company") or {}).get("name") or ""
+        self._telegram.notify(
+            f"⚠️ 0% expense in Moco: tax code {code} could not "
+            "be set in Bexio, please check the bill's tax code:\n"
+            f"- Company: {company}\n"
+            f"- Bill ID: {body.get('receipt_identifier') or ''}\n"
+            f"- Date: {body.get('date') or ''}\n"
+            f"- Link to Moco: {self._purchase_url(body.get('id'))}\n"
+            f"Reason: {reason}"
+        )
+
     def _notify_bill_closed(self, body: dict) -> None:
         """Ports the n8n "Bill is closed Notification to Telegram" node."""
         if not self._telegram:
@@ -505,6 +569,30 @@ def _account_no_from(body: dict) -> str | None:
     category = first_item.get("category") or {}
     return (category.get("credit_account")
             or first_item.get("supplier_credit_number"))
+
+
+def _zero_rate_tax_code(body: dict, account: dict) -> str | None:
+    """The Bexio tax code for a 0% purchase; None when the rate isn't 0%.
+
+    Only the first item counts, since it is the only one the bill's line
+    item is built from. A missing rate is unknown, not 0%. A reverse-charge
+    item is 0% on the invoice but owes Bezugsteuer; which of its two codes
+    applies follows the account the bill is booked on. Intra-EU is an EU
+    scheme with no agreed Bexio code, so it keeps the account default.
+    """
+    first_item = (body.get("items") or [{}])[0]
+    vat = first_item.get("vat") or {}
+    rate = vat.get("tax")
+    if rate is None:
+        rate = first_item.get("tax")
+    if rate is None or float(rate) != 0 or vat.get("intra_eu"):
+        return None
+    if not vat.get("reverse_charge"):
+        return VAT_EXEMPT_TAX_CODE
+    # The resolved account first: an unknown Moco account falls back to 4000.
+    account_no = str(account.get("account_no") or _account_no_from(body) or "")
+    return (REVERSE_CHARGE_TAX_CODE_MATERIAL if account_no.startswith("4")
+            else REVERSE_CHARGE_TAX_CODE_OPERATING)
 
 
 def _attachment_filename(body: dict) -> str:
