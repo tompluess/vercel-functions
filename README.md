@@ -61,6 +61,7 @@ Receives Moco `Purchase` webhooks and creates a matching supplier bill in [Bexio
 
 - Looks up (or creates) the Bexio contact by company name.
 - Looks up the Bexio booking account by the Moco category's `credit_account`.
+- The line item's tax code is the booking account's default, except on a 0% purchase, which is booked with `VSF` (id looked up via `GET /3.0/taxes`). A 0% reverse-charge item gets the Bezugsteuer code instead: `BZM81` on a 4xxx account, `BZB81` otherwise. Intra-EU items keep the account default. If the code can't be resolved the bill is still created and a Telegram alert fires.
 - Downloads the Moco-signed `file_url` and uploads it to Bexio as an attachment.
 - Idempotent: searches `/4.0/purchase/bills?vendor=…&vendor_ref=…` — updates DRAFT bills in-place, creates new ones otherwise, and skips bills that are no longer DRAFT.
 - Branches on `iban`: present → QR or IBAN payment block on the default bank account; absent → MANUAL payment routed to the per-user bank account from `BEXIO_MANUAL_BANK_MAP`.
@@ -173,7 +174,7 @@ Telegram is intentionally **not** wired into the batch script (one alert per row
 - [`api/moco_webhook_validator.py`](api/moco_webhook_validator.py) — `MocoWebhookValidator`: HMAC-SHA256 signature check, ±300s timestamp window, account allowlist. Pure, no I/O.
 - [`api/moco_api.py`](api/moco_api.py) / [`api/moco_sync_service.py`](api/moco_sync_service.py) — target-Moco transport and the Activity replication logic.
 - [`api/moco_client.py`](api/moco_client.py) — read-only/comment-only client for the attached Moco account (companies, projects, comments, signed file downloads).
-- [`api/bexio_api.py`](api/bexio_api.py) — Bearer-auth Bexio REST wrapper covering contacts, accounts, bills, invoices (incl. state transitions), files (multipart upload), document templates. The bearer token is a short-lived OAuth2 access token from `BexioTokenProvider`, resolved lazily per request.
+- [`api/bexio_api.py`](api/bexio_api.py) — Bearer-auth Bexio REST wrapper covering contacts, accounts, taxes, bills, invoices (incl. state transitions), files (multipart upload), document templates. The bearer token is a short-lived OAuth2 access token from `BexioTokenProvider`, resolved lazily per request.
 - [`api/bexio_token_provider.py`](api/bexio_token_provider.py) / [`api/kv_client.py`](api/kv_client.py) — OAuth2 token management. Bexio rotates the refresh token on every refresh, so the token state lives in a Redis blob (`bexio:oauth`, via the native `REDIS_URL` — `KVClient` speaks RESP over a socket, no `redis-py` dep); the provider caches the access token, refreshes under a KV lock, and persists the rotated refresh token. Seed the initial token once with [`scripts/bexio_oauth_bootstrap.py`](scripts/bexio_oauth_bootstrap.py).
 - [`api/bexio_config.py`](api/bexio_config.py) — non-secret Bexio numeric IDs (user, owner, bank, defaults) and the label → revenue-account mapping. Hardcoded since they change rarely and aren't credentials.
 - [`api/bexio_expense_sync_service.py`](api/bexio_expense_sync_service.py) / [`api/bexio_invoice_sync_service.py`](api/bexio_invoice_sync_service.py) — pure business logic; all HTTP transport delegated to the two collaborators above.

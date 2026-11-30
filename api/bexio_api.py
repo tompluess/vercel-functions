@@ -72,6 +72,16 @@ class BexioAPI:
             [{"field": "account_no", "value": str(account_no), "criteria": "="}],
         )
 
+    def list_active_taxes(self) -> list[dict]:
+        """GET /3.0/taxes — every active tax (`id`, `code`, `value`, `type`, ...).
+
+        Used to map a tax code (e.g. "VSF") onto the numeric id bill line
+        items reference. Deliberately no `types=pre_tax` filter: the docs
+        don't say which of the types it covers, and the caller matches on
+        the code anyway. `limit` is Bexio's maximum, so there is no paging.
+        """
+        return self._get("/3.0/taxes?scope=active&limit=2000")
+
     def search_bills(self, *, vendor: str, vendor_ref: str | None = None) -> dict:
         """GET /4.0/purchase/bills — filter by vendor name (and optional vendor_ref).
 

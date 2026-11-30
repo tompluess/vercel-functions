@@ -163,3 +163,16 @@ def test_upload_file_sends_multipart_with_boundary_and_uuid(bexio_calls):
     assert b"Content-Type: application/pdf" in body
     assert b"%PDF-1.4 hello" in body
     assert body.endswith(f"--{boundary}--\r\n".encode())
+
+
+def test_list_active_taxes_filters_to_active(bexio_calls):
+    bexio_calls["responses"]["/3.0/taxes?scope=active&limit=2000"] = [
+        {"id": 77, "code": "VSF"}]
+
+    assert BexioAPI(api_token="t").list_active_taxes() == [
+        {"id": 77, "code": "VSF"}]
+
+    call = bexio_calls["calls"][0]
+    assert call["method"] == "GET"
+    assert call["url"] == (
+        "https://api.bexio.com/3.0/taxes?scope=active&limit=2000")

@@ -3,6 +3,7 @@
 Injects FakeBexioAPI + FakeMocoClient so no HTTP is touched.
 """
 
+import io
 import json
 from urllib import error as urlerror
 
@@ -41,6 +42,13 @@ class FakeBexioAPI:
         self.next_book_bill: dict = {"status": "BOOKED"}
         self.next_outgoing_payment: dict = {"id": 7001,
                                             "execution_date": "2024-12-30"}
+        self.taxes: list[dict] = [
+            {"id": 10, "code": "VM81", "value": 8.1},
+            {"id": 77, "code": "VSF", "value": 0},
+            {"id": 78, "code": "BZM81", "value": 8.1},
+            {"id": 79, "code": "BZB81", "value": 8.1},
+        ]
+        self.taxes_error: Exception | None = None
         self.book_bill_error: Exception | None = None
         self.outgoing_payment_error: Exception | None = None
         self.calls: list[tuple] = []
@@ -56,6 +64,12 @@ class FakeBexioAPI:
     def search_account_by_no(self, account_no):
         self.calls.append(("search_account_by_no", account_no))
         return self.accounts_by_no.get(str(account_no), [])
+
+    def list_active_taxes(self):
+        self.calls.append(("list_active_taxes",))
+        if self.taxes_error:
+            raise self.taxes_error
+        return self.taxes
 
     def search_bills(self, *, vendor, vendor_ref=None):
         self.calls.append(("search_bills", vendor, vendor_ref))
@@ -987,3 +1001,136 @@ def test_truncation_counts_what_bexio_actually_receives():
     characters that get rewritten afterwards."""
     from api.bexio_expense_sync_service import _bexio_text
     assert len(_bexio_text("M — " * 40, 35)) == 35
+
+
+# --- tax code on 0% purchases ------------------------------------------------
+
+def _exempt_purchase(**item) -> dict:
+    """The IBAN fixture as a 0% purchase; `item` overrides first-item fields."""
+    body = load_fixture("purchase_with_iban.json")
+    body["items"][0].update({
+        "tax": 0.0, "tax_total": 0.0, "net_total": 67.43,
+        "vat": {"id": 110532, "tax": 0.0, "reverse_charge": False,
+                "intra_eu": False},
+        **item,
+    })
+    return body
+
+
+def _http_error(code):
+    return urlerror.HTTPError("https://api.bexio.com/3.0/taxes", code, "x", {},
+                              io.BytesIO(b"nope"))
+
+
+def _line_tax_id(bexio, method="create_bill"):
+    call = next(c for c in bexio.calls if c[0] == method)
+    return call[-1]["line_items"][0]["tax_id"]
+
+
+@pytest.fixture
+def exempt_bexio(bexio):
+    bexio.contacts_by_name["FLYERALARM - RatePAY GmbH"] = [{"id": 5001}]
+    bexio.accounts_by_no["6600"] = [{"id": 7700, "tax_id": None}]
+    return bexio
+
+
+@pytest.mark.parametrize("account_tax_id", [None, 42])
+def test_zero_rated_purchase_gets_vsf_code(service, exempt_bexio, account_tax_id):
+    """Regression: a 0% bill arrived without a tax code, because the code was
+    only ever the booking account's default. VSF also wins over a default."""
+    exempt_bexio.accounts_by_no["6600"] = [{"id": 7700, "tax_id": account_tax_id}]
+    service.sync(_exempt_purchase())
+    assert _line_tax_id(exempt_bexio) == 77
+
+
+def test_zero_rated_update_gets_vsf_code(service, exempt_bexio):
+    exempt_bexio.bills_envelope = {"data": [{"id": 8889}]}
+    exempt_bexio.bill_by_id[8889] = {"id": 8889, "status": "DRAFT"}
+    service.sync(_exempt_purchase())
+    assert _line_tax_id(exempt_bexio, "update_bill") == 77
+
+
+def test_zero_rate_is_read_from_item_tax_without_vat_object(service, exempt_bexio):
+    service.sync(_exempt_purchase(vat=None))
+    assert _line_tax_id(exempt_bexio) == 77
+
+
+@pytest.mark.parametrize("item", [
+    {"tax": 8.1, "vat": {"tax": 8.1}},
+    {"tax": None, "vat": None},  # unknown rate is not 0%
+    {"vat": {"tax": 0.0, "intra_eu": True}},
+])
+def test_other_purchases_keep_account_tax(service, exempt_bexio, item):
+    exempt_bexio.accounts_by_no["6600"] = [{"id": 7700, "tax_id": 42}]
+    service.sync(_exempt_purchase(**item))
+    assert _line_tax_id(exempt_bexio) == 42
+    assert ("list_active_taxes",) not in exempt_bexio.calls
+
+
+@pytest.mark.parametrize("taxes, error", [
+    ([{"id": 10, "code": "VM81"}], None),
+    ([], _http_error(403)),
+])
+def test_unresolvable_vsf_still_creates_bill_and_alerts(
+    exempt_bexio, source, telegram, taxes, error
+):
+    exempt_bexio.accounts_by_no["6600"] = [{"id": 7700, "tax_id": 42}]
+    exempt_bexio.taxes, exempt_bexio.taxes_error = taxes, error
+    service = BexioExpenseSyncService(bexio=exempt_bexio, moco=source,
+                                      subdomain="solar", telegram=telegram)
+    assert service.sync(_exempt_purchase())["action"] == "created"
+    assert _line_tax_id(exempt_bexio) == 42
+    assert len(telegram.messages) == 1
+    assert telegram.messages[0].startswith("⚠️")
+    assert "VSF" in telegram.messages[0]
+    assert "/purchases/2413131" in telegram.messages[0]
+
+
+@pytest.mark.parametrize("error", [_http_error(503), urlerror.URLError("down")])
+def test_transient_tax_lookup_failure_propagates_before_any_write(
+    service, exempt_bexio, error
+):
+    """5xx / unreachable -> 502 -> Moco retries, with nothing left behind."""
+    exempt_bexio.taxes_error = error
+    with pytest.raises(urlerror.URLError):
+        service.sync(_exempt_purchase())
+    methods = {c[0] for c in exempt_bexio.calls}
+    assert not methods & {"upload_file", "create_bill"}
+
+
+@pytest.mark.parametrize("account_no, expected", [
+    ("4200", 78),  # material / services -> BZM81
+    ("6600", 79),  # operating expense -> BZB81
+    ("1500", 79),  # investment -> BZB81
+])
+def test_reverse_charge_code_follows_booking_account(
+    service, exempt_bexio, account_no, expected
+):
+    exempt_bexio.accounts_by_no[account_no] = [
+        {"id": 7700, "account_no": account_no, "tax_id": 42}]
+    service.sync(_exempt_purchase(
+        vat={"tax": 0.0, "reverse_charge": True},
+        category={"credit_account": account_no}))
+    assert _line_tax_id(exempt_bexio) == expected
+
+
+def test_reverse_charge_code_uses_fallback_account(service, exempt_bexio):
+    """Unknown 6999 is booked on the 4000 fallback, so the code must match."""
+    exempt_bexio.accounts_by_no["4000"] = [
+        {"id": 7700, "account_no": "4000", "tax_id": 42}]
+    service.sync(_exempt_purchase(
+        vat={"tax": 0.0, "reverse_charge": True},
+        category={"credit_account": "6999"}))
+    assert _line_tax_id(exempt_bexio) == 78
+
+
+def test_missing_reverse_charge_code_is_named_in_alert(
+    exempt_bexio, source, telegram
+):
+    exempt_bexio.taxes = [{"id": 77, "code": "VSF"}]
+    service = BexioExpenseSyncService(bexio=exempt_bexio, moco=source,
+                                      subdomain="solar", telegram=telegram)
+    service.sync(_exempt_purchase(vat={"tax": 0.0, "reverse_charge": True}))
+    assert _line_tax_id(exempt_bexio) is None
+    assert len(telegram.messages) == 1
+    assert "BZB81" in telegram.messages[0]
