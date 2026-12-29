@@ -7,7 +7,7 @@ company matched, expense account determined, model confident — that review
 is busywork, so this gate releases the purchase straight through with an
 `Auto` tag instead.
 
-A purchase is **auto-released** only when all five hold:
+A purchase is **auto-released** only when all of these hold:
 
 1. a supplier company was matched (`company_id is not None`),
 2. the resolved category is *trusted* — see `_category_trusted` below,
@@ -15,8 +15,9 @@ A purchase is **auto-released** only when all five hold:
 4. it isn't a credit note (those always need a human to check the sign),
 5. the VAT rate came off the document (or the supplier / account default),
    not from `VatCodeResolver`'s payment-method floor,
-6. the payment instruction is actually payable — no QR-IBAN left without
-   its QR-reference.
+6. the supplier's invoice number was found,
+7. the payment instruction is actually payable — a bill still to be paid
+   has an IBAN, and a QR-IBAN has its QR-reference.
 
 Anything else is held, and `ReviewDecision.reasons` names which conditions
 failed so the log line, the Telegram message and the batch script's column
@@ -110,6 +111,20 @@ class PurchaseReviewGate:
             rate = f"{vat.rate:g}%" if vat.rate is not None else "unbekannt"
             reasons.append(f"MWST-Satz nicht auf dem Beleg erkannt "
                            f"(Annahme {rate})")
+
+        # Moco rejects a second purchase with the same receipt number, and the
+        # Bexio sync recognizes an existing bill by it. Without the number
+        # neither protects against booking the same receipt twice.
+        if not (invoice.invoice_number or "").strip():
+            reasons.append("keine Rechnungsnummer")
+
+        # By now a gap has already been filled from the supplier record
+        # where possible (`_apply_supplier_iban_fallback`). Without an IBAN
+        # the bill reaches Bexio with no Zahlungsausgang and nobody notices.
+        # Nothing is owed on an already-paid receipt or a credit note.
+        if (not invoice.already_paid_by_card and not invoice.is_credit_note
+                and not invoice.iban):
+            reasons.append("keine IBAN für die Überweisung")
 
         # A QR-IBAN is only payable WITH its QR-reference, so this pair is
         # a bill no bank will accept — releasing it to Bexio unreviewed

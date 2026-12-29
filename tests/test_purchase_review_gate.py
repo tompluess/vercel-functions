@@ -35,7 +35,7 @@ def make_invoice(**overrides) -> InvoiceData:
         vat_amount=None,
         vat_rate=0.081,
         currency="CHF",
-        iban=None,
+        iban="CH9300762011623852957",
         qr_reference=None,
         creditor_reference=None,
         payment_purpose=None,
@@ -323,13 +323,13 @@ def test_plain_iban_without_reference_auto_releases():
 
 
 def test_no_iban_at_all_is_not_this_reason():
-    """A company-less or IBAN-less bill has its own handling; this
-    condition must not claim it."""
+    """An IBAN-less bill is held for its own reason; this condition must
+    not claim it."""
     decision = PurchaseReviewGate().evaluate(
         invoice=make_invoice(iban=None, qr_reference=None),
         company_id=555, category=supplier_category(), project_match=None)
 
-    assert decision.review_pending is False
+    assert "QR-IBAN ohne QR-Referenz (nicht zahlbar)" not in decision.reasons
 
 
 def test_already_paid_card_receipt_is_not_called_unpayable():
@@ -342,3 +342,43 @@ def test_already_paid_card_receipt_is_not_called_unpayable():
         company_id=555, category=supplier_category(), project_match=None)
 
     assert "QR-IBAN ohne QR-Referenz (nicht zahlbar)" not in decision.reasons
+
+
+# --- required fields --------------------------------------------------------
+
+@pytest.mark.parametrize("number", [None, "", "  "])
+@pytest.mark.parametrize("paid", [True, False])
+def test_missing_invoice_number_holds(number, paid):
+    decision = PurchaseReviewGate().evaluate(
+        invoice=make_invoice(invoice_number=number,
+                             already_paid_by_card=paid),
+        company_id=555, category=supplier_category(), project_match=None)
+
+    assert decision.tags == ["OCR", "Review pending"]
+    assert decision.reasons == ["keine Rechnungsnummer"]
+
+
+def test_bank_transfer_without_iban_holds():
+    decision = PurchaseReviewGate().evaluate(
+        invoice=make_invoice(iban=None), company_id=555,
+        category=supplier_category(), project_match=None)
+
+    assert decision.tags == ["OCR", "Review pending"]
+    assert decision.reasons == ["keine IBAN für die Überweisung"]
+
+
+def test_already_paid_receipt_needs_no_iban():
+    decision = PurchaseReviewGate().evaluate(
+        invoice=make_invoice(iban=None, already_paid_by_card=True),
+        company_id=555, category=supplier_category(), project_match=None)
+
+    assert decision.tags == ["OCR", "Auto"]
+
+
+def test_credit_note_does_not_report_a_missing_iban():
+    """It is held anyway, but nothing has to be transferred."""
+    decision = PurchaseReviewGate().evaluate(
+        invoice=make_invoice(iban=None, is_credit_note=True),
+        company_id=555, category=supplier_category(), project_match=None)
+
+    assert decision.reasons == ["Gutschrift"]

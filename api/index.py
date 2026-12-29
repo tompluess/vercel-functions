@@ -194,6 +194,7 @@ async def bexio_expense_sync_webhook(request: Request) -> dict[str, Any]:
         required_env=REQUIRED_ENV_BEXIO_SYNC,
         expected_target="Purchase",
         upstream_label="bexio",
+        skip_api_updates=True,
         build_service=lambda cfg, notifier: BexioExpenseSyncService(
             bexio=_build_bexio_api(cfg),
             moco=MocoClient(
@@ -214,6 +215,7 @@ async def bexio_invoice_sync_webhook(request: Request) -> dict[str, Any]:
         required_env=REQUIRED_ENV_BEXIO_SYNC,
         expected_target="Invoice",
         upstream_label="bexio",
+        skip_api_updates=True,
         build_service=lambda cfg, notifier: BexioInvoiceSyncService(
             bexio=_build_bexio_api(cfg),
             moco=MocoClient(
@@ -424,7 +426,7 @@ async def supplier_invoice_ocr_webhook(request: Request) -> dict[str, Any]:
 
 async def _handle_moco_dispatch_webhook(
     request: Request, *, required_env: list[str], expected_target: str,
-    upstream_label: str, build_service,
+    upstream_label: str, build_service, skip_api_updates: bool = False,
 ) -> dict[str, Any]:
     """Shared Moco-webhook → external-system dispatch pipeline.
 
@@ -434,6 +436,12 @@ async def _handle_moco_dispatch_webhook(
     notifier)`), and (d) the error label surfaced on upstream failure.
     Everything else — auth, parse, envelope handling, error mapping, and the
     Telegram failure notification — is shared.
+
+    `skip_api_updates` ignores updates that were made through the Moco API
+    rather than by a person. An integration writing labels or payments back
+    to Moco would otherwise re-trigger the sync: Bexio refuses the second
+    invoice (422 → Telegram), and a purchase update arriving while the first
+    sync is still running can create the bill twice.
     """
     cfg = _require_env(required_env)
     raw = await _read_body(request)
@@ -455,6 +463,12 @@ async def _handle_moco_dispatch_webhook(
     # (matches the n8n "Extract Purchase" code node), but the moco-sync
     # webhook ships the entity at the top level. Support both shapes.
     body = parsed.get("body") if isinstance(parsed.get("body"), dict) else parsed
+
+    origin = (request.headers.get("x-moco-origin") or "").strip().casefold()
+    if skip_api_updates and event == "update" and origin == "api":
+        logger.info("%s sync: skipped (update via Moco API) target=%s "
+                    "source_id=%s", upstream_label, target, body.get("id"))
+        return {"ok": True, "event": event, "skipped": "api_origin"}
 
     notifier = _build_notifier(cfg)
     service = build_service(cfg, notifier)

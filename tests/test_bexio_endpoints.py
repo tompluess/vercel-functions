@@ -386,3 +386,37 @@ def test_invalid_test_tag_filter_returns_500(bexio_client, monkeypatch,
     assert r.status_code == 500
     assert r.json()["detail"] == "server_misconfigured"
     assert state["calls"] == []
+
+
+# --- updates made through the Moco API --------------------------------------
+
+def _post_with_origin(client, endpoint, target, fixture, event, origin):
+    raw = _moco_envelope(load_fixture(fixture))
+    headers = signed_headers(raw, target=target, event=event)
+    if origin is not None:
+        headers["x-moco-origin"] = origin
+    return client.post(endpoint, content=raw, headers=headers)
+
+
+@pytest.mark.parametrize("endpoint,target,fixture", BEXIO_ENDPOINTS)
+def test_update_via_moco_api_is_skipped(bexio_client, endpoint, target,
+                                        fixture):
+    client, state = bexio_client
+    r = _post_with_origin(client, endpoint, target, fixture, "update", "api")
+    assert r.status_code == 200
+    assert r.json() == {"ok": True, "event": "update",
+                        "skipped": "api_origin"}
+    assert state["calls"] == []
+
+
+@pytest.mark.parametrize("endpoint,target,fixture", BEXIO_ENDPOINTS)
+@pytest.mark.parametrize("event,origin", [
+    ("update", None), ("update", ""), ("create", "api")])
+def test_other_events_are_still_synced(bexio_client, endpoint, target,
+                                       fixture, event, origin):
+    """A person's edit arrives with an empty origin; a purchase created
+    through the API still has to reach Bexio."""
+    client, _ = bexio_client
+    r = _post_with_origin(client, endpoint, target, fixture, event, origin)
+    assert r.status_code == 200
+    assert r.json()["action"] == "created"
