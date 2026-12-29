@@ -327,3 +327,62 @@ def test_missing_bexio_credentials_returns_500(bexio_client, monkeypatch):
     )
     assert r.status_code == 500
     assert r.json()["detail"] == "server_misconfigured"
+
+
+# --- test tag filter --------------------------------------------------------
+
+BEXIO_ENDPOINTS = [
+    ("/api/bexio-expense-sync", "Purchase", "purchase_with_iban.json"),
+    ("/api/bexio-invoice-sync", "Invoice", "invoice_sent.json"),
+]
+
+
+def _post_with_tags(client, endpoint, target, fixture, tags):
+    raw = _moco_envelope({**load_fixture(fixture), "tags": tags})
+    return client.post(endpoint, content=raw,
+                       headers=signed_headers(raw, target=target,
+                                              event="update"))
+
+
+@pytest.mark.parametrize("endpoint,target,fixture", BEXIO_ENDPOINTS)
+def test_test_tag_is_skipped_by_default(bexio_client, endpoint, target,
+                                        fixture):
+    """Without any configuration a `Test` record must not reach Bexio, and
+    nobody gets a Telegram message about it."""
+    client, state = bexio_client
+    r = _post_with_tags(client, endpoint, target, fixture, ["OCR", "Test"])
+    assert r.status_code == 200
+    assert r.json() == {"ok": True, "event": "update",
+                        "skipped": "test_tag_filter"}
+    assert state["calls"] == []
+
+
+@pytest.mark.parametrize("endpoint,target,fixture", BEXIO_ENDPOINTS)
+@pytest.mark.parametrize("mode,tags,handled", [
+    ("only", ["Test"], True),
+    ("only", [], False),
+    ("all", ["Test"], True),
+    ("all", [], True),
+])
+def test_test_tag_filter_modes(bexio_client, monkeypatch, endpoint, target,
+                               fixture, mode, tags, handled):
+    monkeypatch.setenv("MOCO_TEST_TAG_FILTER", mode)
+    client, state = bexio_client
+    r = _post_with_tags(client, endpoint, target, fixture, tags)
+    assert r.status_code == 200
+    if handled:
+        assert r.json()["action"] == "created"
+    else:
+        assert r.json()["skipped"] == "test_tag_filter"
+        assert state["calls"] == []
+
+
+@pytest.mark.parametrize("endpoint,target,fixture", BEXIO_ENDPOINTS)
+def test_invalid_test_tag_filter_returns_500(bexio_client, monkeypatch,
+                                             endpoint, target, fixture):
+    monkeypatch.setenv("MOCO_TEST_TAG_FILTER", "onyl")
+    client, state = bexio_client
+    r = _post_with_tags(client, endpoint, target, fixture, ["Test"])
+    assert r.status_code == 500
+    assert r.json()["detail"] == "server_misconfigured"
+    assert state["calls"] == []

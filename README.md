@@ -235,6 +235,7 @@ Required environment variables (configure in the Vercel project, then `vercel en
 | `MOCO_SUBDOMAIN` | Subdomain of the attached Moco account (`{subdomain}.mocoapp.com`, e.g. `solar`); also the expected `x-moco-account-url` header value |
 | `TELEGRAM_BOT_TOKEN` | Telegram bot token (the `…/bot<token>/sendMessage` path) for error/skip notifications |
 | `TELEGRAM_CHAT_ID` | Target Telegram chat/group ID (e.g. `-1002342319319`); per-environment so dev/staging/prod can notify different chats |
+| `MOCO_TEST_TAG_FILTER` | *Optional, Bexio syncs only.* How to treat purchases and invoices tagged `Test` in Moco: `exclude` (default) skips them, `only` handles nothing else, `all` disables the filter. Set it to `only` in a test deployment. An unknown value returns a 500. |
 
 **Used by `/api/moco-sync`:**
 

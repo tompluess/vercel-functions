@@ -36,6 +36,7 @@ from api.bexio_config import (
     resolve_revenue_account_no,
 )
 from api.moco_client import MocoClient
+from api.moco_test_tag_filter import MocoTestTagFilter
 from api.telegram_notifier import TelegramNotifier
 
 logger = logging.getLogger("bexio_invoice_sync_service")
@@ -46,7 +47,8 @@ class BexioInvoiceSyncService:
 
     def __init__(self, *, bexio: BexioAPI, moco: MocoClient,
                  subdomain: str,
-                 telegram: TelegramNotifier | None = None):
+                 telegram: TelegramNotifier | None = None,
+                 test_tag_filter: MocoTestTagFilter | None = None):
         self._bexio = bexio
         self._moco = moco
         self._subdomain = subdomain
@@ -55,8 +57,16 @@ class BexioInvoiceSyncService:
         # notifications. status_not_sent stays silent — it fires on every draft
         # edit and would spam. Left optional so service unit tests can omit it.
         self._telegram = telegram
+        self._test_tag_filter = test_tag_filter or MocoTestTagFilter()
 
     def sync(self, body: dict) -> dict[str, Any]:
+        # Silent, same as status_not_sent: expected, nothing to act on.
+        if self._test_tag_filter.skips(body):
+            logger.info("invoice sync: skipped (test tag filter=%s) "
+                        "source_id=%s", self._test_tag_filter.mode,
+                        body.get("id"))
+            return {"skipped": "test_tag_filter"}
+
         if body.get("status") != "sent":
             logger.info("invoice sync: skipped (status=%s) source_id=%s",
                         body.get("status"), body.get("id"))
