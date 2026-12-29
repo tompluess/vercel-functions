@@ -85,7 +85,6 @@ Grenzen des Labels:
 | `MOCO_SUBDOMAIN`, `MOCO_API_KEY`, `MOCO_WEBHOOK_SECRET` | wie heute | ja |
 | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` | wie heute | ja |
 | `CASHCTRL_SUBDOMAIN`, `CASHCTRL_API_KEY` | Organisation und Key des API-Benutzers | ja |
-| `REDIS_URL` | Sperre, Zwischenspeicher, Stand des Abgleichs | ja (E5) |
 | `MOCO_TEST_TAG_FILTER` | `exclude`, `only` oder `all` | nein, Standard `exclude` |
 | `CASHCTRL_SYNC_FROM_DATE` | frühestes Belegdatum, z. B. `2027-01-01` | ja |
 | `CASHCTRL_PRIVATE_ACCOUNT_MAP` | JSON: Moco-Benutzer-Id → Kontokorrentkonto | ja |
@@ -109,18 +108,18 @@ Authentisierung, Zeitfenster und Fehlerantworten laufen über die bestehende gem
 ### 5.1 Schritte pro Beleg
 
 1. Webhook prüfen, Id lesen.
-2. Sperre für diesen Beleg holen (E5).
-3. **Beleg frisch aus Moco lesen.** Moco garantiert die Reihenfolge der Webhooks nicht. Der Inhalt des Webhooks dient nur als Auslöser, verarbeitet wird immer der aktuelle Stand.
-4. Filter: Test-Label, Belegdatum, «Review pending», Status, Betrag 0, ausgeschlossene Firma.
-5. Beleg in CashCtrl über die Nummer suchen. Mehr als ein Treffer: abbrechen und melden.
-6. Soll-Zustand berechnen. Ist er gleich wie beim letzten Sync, hier aufhören.
-7. Person sicherstellen (Kapitel 8).
-8. Beleg anlegen oder ändern, danach zurücklesen und das Total mit Moco vergleichen.
+2. **Beleg frisch aus Moco lesen.** Moco garantiert die Reihenfolge der Webhooks nicht. Der Inhalt des Webhooks dient nur als Auslöser, verarbeitet wird immer der aktuelle Stand.
+3. Filter: Test-Label, Belegdatum, «Review pending», Status, Betrag 0, ausgeschlossene Firma.
+4. Beleg in CashCtrl über die Nummer suchen. Mehr als ein Treffer: abbrechen und melden.
+5. Soll-Zustand berechnen. Ist er gleich wie beim letzten Sync, hier aufhören.
+6. Person sicherstellen (Kapitel 8).
+7. Neuer Beleg: **unmittelbar vor dem Anlegen nochmals suchen**, dann anlegen. Vorhandener Beleg: ändern.
+8. Zurücklesen, Total mit Moco vergleichen und **nach doppelten Nummern suchen** (5.3).
 9. PDF anhängen, Zahlungsreferenz und Bankkonto setzen.
-10. Bei privat bezahlten Ausgaben die Zahlung buchen.
-11. Label und bei Bedarf Kommentar in Moco setzen, Sperre freigeben.
+10. Bei privat bezahlten Ausgaben die Zahlung buchen, mit denselben Kontrollen vor und nach dem Schreiben.
+11. Label und bei Bedarf Kommentar in Moco setzen.
 
-Jeder Schritt prüft zuerst, ob er schon erledigt ist. Bricht der Ablauf nach Schritt 8 ab, holt der nächste Aufruf den Rest nach.
+Jeder Schritt prüft zuerst, ob er schon erledigt ist. Bricht der Ablauf nach Schritt 7 ab, holt der nächste Aufruf den Rest nach.
 
 ### 5.2 Zehn-Sekunden-Grenze
 
@@ -133,21 +132,36 @@ Moco wartet höchstens 10 Sekunden auf eine Antwort und wiederholt danach den We
 
 ### 5.3 Parallele Webhooks
 
-Die CashCtrl-Doku sagt nirgends, dass die Belegnummer eindeutig sein muss. Auch die Skripte prüfen Duplikate selbst. Bis zum Test (T1) gilt: **Die Belegnummer allein schützt nicht.**
+**CashCtrl nimmt doppelte Belegnummern an** (T1, 29.12.2026): nacheinander und gleichzeitig, beide Male mit `success: true` und ohne Warnung. Die Belegnummer schützt also nicht vor Duplikaten, das muss der Sync selbst tun.
 
-**E5, offen bis T1: Sperre**
+**E5, entschieden: keine Sperre, dafür Kontrollen.** Der Sync kommt ohne Redis und ohne Warteschlange aus:
 
-- **A (Empfehlung):** Redis-Sperre pro Beleg (`SET NX EX 60`) mit dem vorhandenen `KVClient`. Ist sie besetzt, antwortet der Endpunkt mit 503, und Moco versucht es später nochmals. Schlüssel enthalten die Organisation, damit sich Test und Produktion nicht stören.
-- B: ohne Redis, falls T1 zeigt, dass CashCtrl doppelte Nummern auch bei gleichzeitigen Aufrufen ablehnt.
+1. **Vor dem Anlegen:** Alle langsamen Schritte (Moco lesen, Person, Steuercodes) laufen vorher. Zwischen der letzten Suche und dem Anlegen liegt nur noch dieser eine Aufruf, im Test rund 0.1 Sekunden.
+2. **Direkt danach:** Der Sync sucht die Nummer nochmals. Laufen zwei Aufrufe gleichzeitig, sieht mindestens der spätere beide Belege. Melden soll nur der Aufruf, dessen Beleg die höhere Id hat. So kommt genau eine Meldung.
+3. **Jede Nacht:** Der Abgleich sucht nach doppelten Nummern (9.3).
 
-Der tägliche Abgleich sucht zusätzlich nach doppelten Nummern.
+**Bei einem Duplikat** löscht der Sync nichts (D7). Er macht es sichtbar:
+
+- **Moco:** Label «CashCtrl prüfen» und ein Kommentar mit der Belegnummer, Links zu beiden Belegen und dem Hinweis, welcher zu löschen ist.
+- **Telegram:** ❌-Meldung mit denselben Angaben. Sie geht auch raus, wenn Label oder Kommentar in Moco scheitern.
+- **Sync:** Solange es zwei Belege gibt, ändert er keinen davon. Der nächtliche Abgleich meldet den Fall jede Nacht nochmals per Telegram, bis er behoben ist.
+
+**Beheben:** Ein Beleg wird in CashCtrl von Hand gelöscht. In der Regel ist es der spätere. Ist an einem schon eine Zahlung gebucht oder beauftragt, bleibt dieser. Der nächste Webhook oder der nächtliche Abgleich findet nur noch einen Beleg, ersetzt «CashCtrl prüfen» durch «CashCtrl» und hält das in einem Kommentar fest.
+
+Das ist dringend, weil sonst beide Belege in die nächste Zahlungsdatei kommen könnten.
+
+**Personen:** Bei Kunden und Lieferanten lehnt CashCtrl eine doppelte Nummer ab: «Die Nr. wird schon von einer anderen Person verwendet.» (geprüft am 29.12.2026, nacheinander). Der Sync sucht dann nochmals und verwendet die vorhandene Person. Gleichzeitige Aufrufe sind hier nicht getestet.
+
+**Gleichzeitige Änderungen:** Zwei Aufrufe können sich beim Ändern überholen, dann steht kurz ein älterer Stand in CashCtrl. Der nächtliche Abgleich korrigiert das, weil `sync-hash` und Moco nicht mehr übereinstimmen.
+
+**Die Suche braucht immer ein Geschäftsjahr** (geprüft am 29.12.2026). Ohne `fiscalPeriodId` liefert `order/list.json` nur das aktuelle Jahr und die noch offenen Belege aus dem Vorjahr. Ein bezahlter Beleg aus dem Vorjahr fehlt, und der Sync würde ihn nochmals anlegen. Der Sync sucht darum ausdrücklich im Jahr des Belegdatums sowie im Jahr davor und danach, falls vorhanden. So findet er einen Beleg auch, wenn sein Datum über den Jahreswechsel verschoben wurde. Ein offener Beleg erscheint in zwei Jahren, gezählt wird deshalb nach der Id. Dasselbe gilt für die Suche nach `moco-id` und den täglichen Abgleich.
 
 ### 5.4 Fehlerantworten
 
 | Fall | Antwort | Telegram |
 |---|---|---|
 | CashCtrl oder Moco nicht erreichbar, 5xx, 429 | 502, Moco wiederholt | nein |
-| Sperre besetzt | 503, Moco wiederholt | nein |
+| Beleg doppelt angelegt | 200 mit `ok: false` | ja, ❌ |
 | `success: false`, 4xx, interner Fehler | 200 mit `ok: false` | ja, ❌ |
 | 401/403 von CashCtrl (Key oder Rechte) | 200 mit `ok: false` | ja, ❌ |
 | fachlich übersprungen | 200 mit `skipped` | je nach Fall, Kapitel 10 |
@@ -169,15 +183,33 @@ Hier widersprechen sich zwei Vorgaben: «so lang wie möglich synchronisieren» 
 
 Wird eine Änderung nicht übernommen, erhält der Beleg in Moco das Label «CashCtrl prüfen» und einen Kommentar mit Grund und Unterschied, dazu geht eine Telegram-Meldung raus.
 
-**MWST:** Eine Änderung an Konto oder Steuercode verändert auch bereits eingereichte Quartale. Als Schutz dient der Monatsabschluss in CashCtrl (`fiscalperiod/complete_months`). Nach dem Einreichen der MWST werden die drei Monate von Hand abgeschlossen, danach lehnt CashCtrl Änderungen ab. Der Sync öffnet nie einen Monat.
+**MWST:** Eine Änderung an Konto oder Steuercode verändert auch bereits eingereichte Quartale. Als Schutz dient der Monatsabschluss in CashCtrl (`fiscalperiod/complete_months`). Nach dem Einreichen der MWST werden die drei Monate von Hand abgeschlossen, danach lehnt CashCtrl Änderungen und neue Belege ab (T4): «Der Monat Januar ist abgeschlossen und kann nicht mehr verändert werden.» Das gilt auch, wenn nur der Text ändert. Die Antwort enthält keinen Fehlercode. Der Sync prüft darum vor dem Schreiben `closedMonthIds` des Geschäftsjahrs, statt den Meldungstext auszuwerten. Der Sync öffnet nie einen Monat. Von Hand geht das über `fiscalperiod/reopen_months`; `complete_months` mit leerer Liste meldet Erfolg, öffnet aber nichts.
 
-Ob ein bezahlter Beleg nach `update.json` seine Zahlung und die Verknüpfung mit dem Bankimport behält, ist nicht getestet (T3). Fällt der Test negativ aus, gilt für bezahlte Belege dieselbe Regel wie für «Zahlung beauftragt».
+Ein bezahlter Beleg behält nach `update.json` Zahlung und Status, und die Buchung wechselt auf das neue Konto und den neuen Steuercode (T3). Geprüft ist das mit einer von Hand gebuchten Zahlung. Ob auch die Verknüpfung mit einer importierten Bankzahlung bleibt, ist offen. Geht sie verloren, gilt für bezahlte Belege dieselbe Regel wie für «Zahlung beauftragt».
 
 **E6, entschieden: Handkorrekturen in CashCtrl bleiben**, zum Beispiel wenn die Treuhand ein Konto ändert. Der Sync überschreibt sie nicht. Moco erhält «CashCtrl prüfen» mit dem Unterschied. Sobald Moco angepasst ist und beide übereinstimmen, verschwindet das Label.
 
-**Erkennung:** Ein eigenes CashCtrl-Feld «Moco-Sync» am Beleg speichert Moco-Id, Prüfsumme des Soll-Zustands und Prüfsumme des zurückgelesenen Belegs. `lastUpdatedBy` genügt nicht, weil auch Bankimport und Zahlungsdatei es ändern. Das Feld muss in beiden Organisationen einmal angelegt werden (T9).
+**Erkennung:** Zwei eigene Felder am Beleg halten den Stand des letzten Syncs fest:
 
-**Belege ohne dieses Feld überschreibt der Sync nie.** Das schützt die Belege 2026: Dort weichen einzelne Beträge, Konten und Codes bewusst von Moco ab.
+| Feld | Inhalt |
+|---|---|
+| `moco-id` | interne Id des Belegs in Moco. Nötig bei Löschungen, weil Moco dann nur diese Id schickt |
+| `sync-hash` | Prüfsumme des Belegs, wie ihn der Sync zuletzt geschrieben hat: Nummer, Datum, Frist, Person, Text, Positionen mit Konto, Betrag und Steuercode |
+
+Der Sync bildet dieselbe Prüfsumme aus den aktuellen Moco-Daten und aus dem Beleg in CashCtrl:
+
+| Moco passt zum Hash | CashCtrl passt zum Hash | Aktion |
+|---|---|---|
+| ja | ja | nichts |
+| nein | ja | CashCtrl anpassen |
+| ja | nein | Korrektur bleibt, «CashCtrl prüfen» |
+| nein | nein | stimmen beide überein: Hash erneuern. Sonst nicht überschreiben, «CashCtrl prüfen» |
+
+Ein Hash genügt, weil CashCtrl die Werte unverändert zurückgibt (T9), auch Umlaute und Sonderzeichen. Er steht vor dem Speichern fest und geht im selben Aufruf mit. `lastUpdatedBy` wäre kein Ersatz, weil auch Bankimport und Zahlungsdatei es ändern.
+
+Die Felder müssen in jeder Organisation einmal angelegt werden. Der Sync findet sie über die Bezeichnung. Gefiltert wird mit dem technischen Namen (`customField<Id>`), und die Belegliste liefert die Werte mit.
+
+**Belege ohne `sync-hash` überschreibt der Sync nie.** Das schützt die Belege 2026: Dort weichen einzelne Beträge, Konten und Codes bewusst von Moco ab.
 
 ## 7. Belege
 
@@ -209,7 +241,7 @@ Status: Neue Belege erhalten «Offen», bei Änderungen bleibt der vorhandene St
 | anderer Satz oder kein Satz | nicht übernehmen, melden | nicht übernehmen, melden |
 
 - **Bezugsteuer:** 2026 war die Markierung in Moco beide Male falsch, es waren Warenimporte. Der Sync bucht BN1/BN2 und meldet jeden Fall zur Kontrolle per Telegram.
-- **Gutschriften auf Anlagekonten:** `VN2G` ist mit der Treuhand noch nicht geklärt und als Beleg (statt Journalbuchung) nie getestet. Bis dahin werden solche Gutschriften nicht übernommen, sondern gemeldet (T5).
+- **Gutschriften auf Anlagekonten:** `VN2G` bucht auch als Beleg richtig: Nettobetrag auf dem Anlagekonto, Steuer auf 1171 im Haben (T5). Offen ist die Freigabe durch die Treuhand, weil Ziffer 405 im MWST-Formular von Hand zu korrigieren ist. Bis dahin werden solche Gutschriften nicht übernommen, sondern gemeldet.
 - **Einfuhrsteuer (VZ2)** erkennt der Sync nicht. Solche Belege von Hand erfassen.
 
 **Wird nicht übernommen:**
@@ -308,14 +340,14 @@ Die Bankdatei wird nur noch in CashCtrl importiert. Der tägliche Abgleich liest
 1. **Moco → CashCtrl:** alle seit dem letzten Lauf geänderten Ausgaben und Rechnungen (`updated_after`) durch denselben Sync schicken. Das fängt verpasste Webhooks auf.
 2. **CashCtrl → Moco:** Belegliste lesen, bei geänderten Belegen Zahlungen übernehmen und Handkorrekturen erkennen.
 3. **Kontrolle:** doppelte Nummern, Belege mit fehlendem PDF, in Moco gelöschte Belege.
-4. **Fälligkeiten:** offene Einkaufsrechnungen, die in den nächsten 5 Tagen fällig werden (E7). Jeder Beleg wird einmal gemeldet.
+4. **Fälligkeiten:** offene Einkaufsrechnungen, die in 5 Tagen fällig werden (E7). Gemeldet wird ein Beleg genau 5 Tage vor der Fälligkeit, also einmal.
 5. **Telegram:** eine Zusammenfassung, nur wenn etwas zu tun ist.
 
 **Auslöser, entschieden: täglich plus von Hand.** Ein Vercel Cron Job in `vercel.json` ruft den Endpunkt einmal pro Tag auf, geschützt mit `CRON_SECRET`. Auf dem Hobby-Plan startet er irgendwann innerhalb der gewählten Stunde (UTC). Nach dem Bankimport startet ein Skript denselben Abgleich sofort.
 
 `vercel.json` gilt für alle Projekte aus diesem Repo. Ohne `CRON_SECRET` antwortet der Endpunkt deshalb sofort mit 200 und tut nichts. Die Variable wird nur in `cashctrl-prod` und `cashctrl-test` gesetzt, nie in `vercel-functions`. Dort liefe der Abgleich im Parallelbetrieb sonst ein zweites Mal und könnte Zahlungen in Moco doppelt erfassen.
 
-Der Stand des letzten Laufs liegt in Redis und wird erst nach einem vollständigen Lauf weitergeschoben.
+Der Lauf merkt sich keinen Stand. Er prüft alles, was in Moco in den letzten 7 Tagen geändert wurde. Unveränderte Belege erkennt er am `sync-hash`. So holt er auch einige ausgefallene Läufe nach.
 
 ### 9.4 Keine Endlosschleife
 
@@ -330,7 +362,7 @@ Darum überspringen beide Bexio-Endpunkte `update`-Webhooks mit `X-Moco-Origin: 
 
 ### 9.5 Gelöscht in Moco
 
-Der Webhook enthält nur die Moco-Id, der Beleg wird über das Feld «Moco-Sync» gefunden. Weil der Sync nie löscht, geht eine Telegram-Meldung mit Link zum CashCtrl-Beleg raus.
+Der Webhook enthält nur die Moco-Id, der Beleg wird über das Feld `moco-id` gefunden. Weil der Sync nie löscht, geht eine Telegram-Meldung mit Link zum CashCtrl-Beleg raus.
 
 ## 10. Telegram
 
@@ -349,7 +381,7 @@ Gleiche Regeln wie bei Bexio: Symbol zuerst, Link zu Moco und CashCtrl, keine Me
 
 ## 11. OCR und Freigabe
 
-- `EXPENSE_HANDOFF_TARGET` bestimmt, wohin freigegebene Ausgaben gehen. Beide Dienste erhalten dieselbe Schnittstelle `sync(purchase)`. Im Parallelbetrieb gehen sie an beide Systeme (`bexio,cashctrl`). Ein Fehler in einem System hält das andere nicht auf. `vercel-functions` braucht dafür die CashCtrl-Variablen und dieselbe Redis-Instanz wie `cashctrl-prod`, sonst wirkt die Sperre nicht über beide Projekte.
+- `EXPENSE_HANDOFF_TARGET` bestimmt, wohin freigegebene Ausgaben gehen. Beide Dienste erhalten dieselbe Schnittstelle `sync(purchase)`. Im Parallelbetrieb gehen sie an beide Systeme (`bexio,cashctrl`). Ein Fehler in einem System hält das andere nicht auf. `vercel-functions` braucht dafür die CashCtrl-Variablen.
 - Laut `CLAUDE.md` liefert Moco für Ausgaben, die über die API entstehen, kein `Purchase:create`. Die Moco-Doku beschreibt dagegen einen Header für genau solche Ereignisse. Möglich ist auch, dass nur `update` abonniert ist. Zu prüfen in den Moco-Einstellungen. Bis dahin bleibt die direkte Übergabe, der tägliche Abgleich ist das zweite Netz.
 - **«Auto» nur bei vollständigen Daten:** `PurchaseReviewGate` erhält eine weitere Bedingung: Fehlt die Rechnungsnummer, wird die Ausgabe mit dem Grund «keine Rechnungsnummer» zurückgehalten. Dasselbe gilt für Überweisungen ohne IBAN. Die Regel wirkt auf allen Instanzen und kann als eigener PR vorgezogen werden.
 
@@ -365,7 +397,7 @@ Ids aus der Testorganisation gelten im produktiven Account möglicherweise nicht
 | Belegkategorien, Status | Typ (Einkauf/Verkauf) und deutscher Name, Gegenprobe mit `isBook` und `actionId` |
 | Personenkategorien | deutscher Name |
 
-Das Ergebnis liegt 24 Stunden in Redis. Fehlt ein Eintrag oder ist er mehrdeutig, bricht der Sync ab, bevor er etwas schreibt.
+Das Ergebnis bleibt im Speicher der laufenden Instanz und wird sonst neu gelesen. Fehlt ein Eintrag oder ist er mehrdeutig, bricht der Sync ab, bevor er etwas schreibt.
 
 ## 13. API-Limit
 
@@ -373,11 +405,11 @@ Die AGB nennen 30'000 Aufrufe pro Monat, der Support ein paar tausend pro API-Be
 
 | Vorgang | CashCtrl-Aufrufe |
 |---|---|
-| Neuer Beleg | 9 bis 14 |
-| Änderung | 6 bis 7 |
+| Neuer Beleg | 12 bis 20 |
+| Änderung | 8 bis 12 |
 | Webhook ohne Änderung | 1 bis 2 |
 | Täglicher Abgleich | 3 bis 10 |
-| **Pro Monat** | **rund 1'000 bis 1'500** |
+| **Pro Monat** | **rund 1'500 bis 2'500** |
 
 Das passt auch unter die tiefere Angabe, solange Webhooks ohne Änderung früh aufhören. Der Sync loggt die Anzahl Aufrufe pro Lauf. Sync und Importskripte sollten getrennte API-Benutzer haben. Jeder belegt laut AGB einen Benutzerplatz.
 
@@ -385,7 +417,7 @@ Das passt auch unter die tiefere Angabe, solange Webhooks ohne Änderung früh a
 
 **E7, entschieden: von Hand, mit Erinnerung.** Die Zahlungsdatei wird wie getestet in CashCtrl erstellt und im E-Banking hochgeladen. Der Sync sorgt dafür, dass Fälligkeit, IBAN und Referenz stimmen. Der tägliche Abgleich meldet per Telegram, welche Belege bald fällig sind: Nummer, Lieferant, Betrag, Fälligkeit, Link. Keine IBAN und keine Zahlungsdatei im Chat.
 
-Eine Zahlung auf eine normale IBAN ohne QR-Referenz ist noch nicht getestet (T7).
+Eine Zahlung auf eine normale IBAN ohne QR-Referenz steht richtig in der Datei (pain.001.001.09): Betrag, Name, Adresse, IBAN und die Belegnummer als Mitteilung (T7). Geprüft ist nur der Inhalt, nicht die Annahme durch die Bank. Der Lieferant sieht damit unsere Belegnummer, nicht seine Rechnungsnummer.
 
 ## 15. Umschaltung
 
@@ -396,7 +428,7 @@ Eine Zahlung auf eine normale IBAN ohne QR-Referenz ist noch nicht getestet (T7)
 | 1 | Test-Filter in den Bexio-Endpunkten (E3) | Spezifikation freigegeben |
 | 2 | Tests aus Kapitel 17 in der Testorganisation | OK pro Schreibzugriff |
 | 3 | Umsetzung, Feature-Branches vor dem Merge in `cashctrl-test` mit «Test»-Belegen prüfen | Phasen 1 und 2 |
-| 4 | `cashctrl-prod` einrichten, noch ohne Webhooks | Import 2023 bis 2026 fertig, Account freigegeben |
+| 4 | `cashctrl-prod` einrichten, noch ohne Webhooks. In CashCtrl das Geschäftsjahr 2027 und die Felder `moco-id` und `sync-hash` anlegen | Import 2023 bis 2026 fertig, Account freigegeben |
 | 5 | Januar-Belege nachtragen: zuerst Probelauf, dann schreiben | Liste geprüft |
 | 6 | **Parallelbetrieb:** zusätzliche Webhooks auf `cashctrl-prod`, OCR übergibt an beide | E15 umgesetzt |
 | 7 | Januar abschliessen und vergleichen | – |
@@ -411,7 +443,7 @@ Eine Zahlung auf eine normale IBAN ohne QR-Referenz ist noch nicht getestet (T7)
 - **Am Ende:** nicht freigegebene Zahlungsausgänge in Bexio löschen.
 
 - **Nachtrag:** `scripts/cashctrl_backfill.py --from 2027-01-01` nutzt denselben Dienst wie der Webhook. Probelauf ist Standard, Schreiben nur mit ausdrücklicher Angabe der Organisation. Das Skript kann auch einzelne Belege nachholen.
-- **Belege 2026:** Vorhandene bleiben unangetastet (kein Feld «Moco-Sync»). Späte Rechnungen mit Datum 2026 erfasst bis zum Abschluss das bestehende Skript. Nach dem Import kann der Stichtag auf 2026 gesetzt werden, dann legt der Sync fehlende Belege an, ohne vorhandene zu ändern.
+- **Belege 2026:** Vorhandene bleiben unangetastet (kein `sync-hash`). Späte Rechnungen mit Datum 2026 erfasst bis zum Abschluss das bestehende Skript. Nach dem Import kann der Stichtag auf 2026 gesetzt werden, dann legt der Sync fehlende Belege an, ohne vorhandene zu ändern.
 - **Weg zurück im Parallelbetrieb:** Die neuen Webhooks deaktivieren. Bexio ist vollständig, es muss nichts nachgetragen werden.
 - **Weg zurück danach:** Webhooks in Moco wieder auf das alte Projekt richten, kein Deploy nötig. Belege aus der Zwischenzeit in Moco nochmals speichern, dann holt Bexio sie nach. Schon vorhandene Rechnungen lehnt Bexio über die Nummer ab. Das geht nur bis zum Ende des Bexio-Abos.
 
@@ -431,7 +463,6 @@ Eine Klasse pro Datei, nur `urllib`, Dienste mit Fakes getestet.
 | `api/cashctrl_reconcile_service.py` | täglicher Abgleich |
 | `api/moco_feedback_service.py` | Labels, Kommentare, Zahlungen in Moco |
 | `api/moco_test_tag_filter.py` | Test-Label |
-| `api/sync_lock.py` | Sperre |
 | `api/revenue_account_resolver.py` | Label → Erlöskonto, aus `bexio_config.py` herausgelöst, von beiden Syncs genutzt |
 
 Reihenfolge der PRs:
@@ -450,24 +481,24 @@ Testdaten sind erfunden. Echte Namen, IBANs, Beträge und Nummern kommen nicht i
 
 Alle in der Testorganisation, jeder Schreibzugriff erst nach OK.
 
-| Nr. | Frage | Entscheidet über |
-|---|---|---|
-| T1 | Lehnt CashCtrl eine doppelte Belegnummer ab, nacheinander und gleichzeitig? | E5 |
-| T2 | Beleg mit mehreren Konten und Steuercodes: stimmen Buchungen und Total? | 7.1 |
-| T3 | Konto an einem bezahlten Beleg ändern: bleiben Zahlung und Bankverknüpfung? | Kapitel 6 |
-| T4 | Beleg in abgeschlossenem Monat ändern: welche Meldung kommt? | Kapitel 6 |
-| T5 | Gutschrift als Beleg auf 15xx mit `VN2G`: steht 1171 im Haben? | 7.1 |
-| T6 | Rechnung brutto verteilt: stimmen MWST und Total mit Moco? | 7.2 |
-| T7 | Zahlungsdatei mit normaler IBAN | Kapitel 14 |
-| T8 | Person ändern: bleiben Ids von Adresse und Bankkonto? (Adresse bereits bestätigt) | Kapitel 8 |
-| T9 | Eigenes Feld: in Liste und Beleg lesbar, filterbar? | Kapitel 6 |
-| T10 | Dauer eines vollständigen Laufs auf Vercel | E4 |
-| T11 | Lösen Label und Zahlung über die Moco-API einen Webhook aus? Kommt einer, wenn eine Rechnung überfällig wird? | 9.4, E15 |
-| T12 | Labels an Rechnungen und gesperrten Rechnungen setzen | 9.1 |
+| Nr. | Frage | Entscheidet über | Ergebnis |
+|---|---|---|---|
+| T1 | Lehnt CashCtrl eine doppelte Belegnummer ab, nacheinander und gleichzeitig? | E5 | **nein, beides wird angenommen** (29.12.2026) |
+| T2 | Beleg mit mehreren Konten und Steuercodes: stimmen Buchungen und Total? | 7.1 | ja (29.12.2026) |
+| T3 | Konto an einem bezahlten Beleg ändern: bleiben Zahlung und Bankverknüpfung? | Kapitel 6 | Zahlung und Status bleiben (29.12.2026). **Bankverknüpfung offen** |
+| T4 | Beleg in abgeschlossenem Monat ändern: welche Meldung kommt? | Kapitel 6 | wird abgelehnt, auch neue Belege (29.12.2026) |
+| T5 | Gutschrift als Beleg auf 15xx mit `VN2G`: steht 1171 im Haben? | 7.1 | ja (29.12.2026) |
+| T6 | Rechnung brutto verteilt: stimmen MWST und Total mit Moco? | 7.2 | ja, mit nachgerechnetem Moco-Total (29.12.2026). Verteilen eines Restrappens kam nicht vor, das decken Unit-Tests ab |
+| T7 | Zahlungsdatei mit normaler IBAN | Kapitel 14 | Inhalt richtig (29.12.2026), nicht hochgeladen |
+| T8 | Person ändern: bleiben Ids von Adresse und Bankkonto? (Adresse bereits bestätigt) | Kapitel 8 | ja, wenn die Ids mitgeschickt werden (29.12.2026) |
+| T9 | Eigene Felder: in Liste und Beleg lesbar, filterbar? Kommen die Werte des Belegs unverändert zurück? | Kapitel 6 | ja (29.12.2026) |
+| T10 | Dauer eines vollständigen Laufs auf Vercel | E4 | offen |
+| T11 | Lösen Label und Zahlung über die Moco-API einen Webhook aus? Kommt einer, wenn eine Rechnung überfällig wird? | 9.4, E15 | offen |
+| T12 | Labels an Rechnungen und gesperrten Rechnungen setzen | 9.1 | offen |
 
 T11 und T12 schreiben in Moco, an Belegen mit Label «Test». Vorher muss E3 umgesetzt sein.
 
-Voraussetzungen in der Testorganisation: Geschäftsjahr 2027 vorhanden, und der Zugang läuft nicht ab. Die PRO-Demo ist laut Anbieter auf 30 Tage begrenzt. Falls die Testorganisation eine Demo ist, braucht es eine dauerhafte Kopie.
+Das Geschäftsjahr 2027 ist in der Testorganisation angelegt. CashCtrl hat es dabei zum aktuellen Jahr gemacht. Voraussetzung bleibt, dass der Zugang nicht abläuft. Die PRO-Demo ist laut Anbieter auf 30 Tage begrenzt. Falls die Testorganisation eine Demo ist, braucht es eine dauerhafte Kopie.
 
 ## 18. Entscheide
 
@@ -477,13 +508,13 @@ Voraussetzungen in der Testorganisation: Geschäftsjahr 2027 vorhanden, und der 
 | E2 | Umfang von `cashctrl-prod` | entschieden 29.12.2026: alle Endpunkte dieser Moco-Instanz, Umzug am Ende des Parallelbetriebs |
 | E3 | Test-Filter auch für Bexio | entschieden 29.12.2026: ja, als erster PR |
 | E4 | synchron oder Warteschlange | offen bis T10, Empfehlung synchron |
-| E5 | Sperre | offen bis T1, Empfehlung Redis |
-| E6 | Handkorrekturen in CashCtrl | entschieden 29.12.2026: bleiben, werden gemeldet |
+| E5 | Schutz vor doppelten Belegen | entschieden 29.12.2026: keine Sperre, Kontrolle vor und nach dem Schreiben und jede Nacht. Kein Redis |
+| E6 | Handkorrekturen in CashCtrl | entschieden 29.12.2026: bleiben, werden gemeldet. Erkannt über die Felder `moco-id` und `sync-hash` |
 | E7 | Zahlungsdatei | entschieden 29.12.2026: von Hand, mit Erinnerung per Telegram |
 | E8 | Personen | entschieden 29.12.2026: nur Firmen mit Belegen |
 | E9 | Labels | entschieden 29.12.2026: «CashCtrl», «CashCtrl prüfen», echte Zahlung statt «Paid» |
 | E10 | Stichtag und Umschaltung | entschieden 29.12.2026: ab Belegdatum 01.01.2027 parallel, Ende nach Abschluss und Vergleich des Januars, Zahlungen nur aus CashCtrl |
-| E11 | `VN2G` | offen, Treuhand. Empfehlung: verwenden, Ziffer 405 von Hand korrigieren |
+| E11 | `VN2G` | Buchung geprüft (T5), Freigabe durch Treuhand offen. Empfehlung: verwenden, Ziffer 405 von Hand korrigieren |
 | E12 | Karten und bar | entschieden 29.12.2026: nur private Auslagen, Kontokorrent |
 | E13 | Vercel-Plan | entschieden 29.12.2026: vorerst Hobby |
 | E14 | Grundsatzentscheid für CashCtrl | offen, Voraussetzung für Phase 4 |
