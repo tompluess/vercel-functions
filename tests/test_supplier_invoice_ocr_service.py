@@ -2819,15 +2819,16 @@ def test_no_warning_once_the_supplier_iban_recovers_it():
 
 
 def test_no_warning_without_a_qr_reference():
-    """A plain invoice with no IBAN is ordinary — many suppliers bill
-    without one. Only the QR-reference makes the gap contradictory."""
+    """Only a QR-reference makes a missing IBAN contradictory. Without one
+    the review gate still holds the purchase and names the missing IBAN,
+    but the QR-specific warning would be wrong."""
     tg = FakeTelegram()
     s = build_service(ocr=FakeOcr(result=make_invoice(
         iban=None, qr_reference=None)), telegram=tg)
 
     s.process("create", {"id": 1, "file_url": "https://x/y.pdf"})
 
-    assert not any("keine IBAN" in m for m in tg.messages)
+    assert not any("QR-Referenz erkannt" in m for m in tg.messages)
 
 
 def test_warning_rides_on_the_existing_message():
