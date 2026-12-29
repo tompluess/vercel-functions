@@ -194,7 +194,7 @@ Ein bezahlter Beleg behält nach `update.json` Zahlung und Status, und die Buchu
 | Feld | Inhalt |
 |---|---|
 | `moco-id` | interne Id des Belegs in Moco. Nötig bei Löschungen, weil Moco dann nur diese Id schickt |
-| `sync-hash` | Prüfsumme des Belegs, wie ihn der Sync zuletzt geschrieben hat: Nummer, Datum, Frist, Person, Text, Positionen mit Konto, Betrag und Steuercode |
+| `sync-hash` | Prüfsumme des Belegs, wie ihn der Sync zuletzt geschrieben hat: Nummer, Datum, Frist, Person, Text, Positionen mit Konto, Betrag und Steuercode, Zahlungsreferenz, IBAN und die eigenen Zeilen in den Notizen |
 
 Der Sync bildet dieselbe Prüfsumme aus den aktuellen Moco-Daten und aus dem Beleg in CashCtrl:
 
@@ -205,7 +205,7 @@ Der Sync bildet dieselbe Prüfsumme aus den aktuellen Moco-Daten und aus dem Bel
 | ja | nein | Korrektur bleibt, «CashCtrl prüfen» |
 | nein | nein | stimmen beide überein: Hash erneuern. Sonst nicht überschreiben, «CashCtrl prüfen» |
 
-Ein Hash genügt, weil CashCtrl die Werte unverändert zurückgibt (T9), auch Umlaute und Sonderzeichen. Er steht vor dem Speichern fest und geht im selben Aufruf mit. `lastUpdatedBy` wäre kein Ersatz, weil auch Bankimport und Zahlungsdatei es ändern.
+Ein Hash genügt, weil CashCtrl die Werte unverändert zurückgibt (T9), auch Umlaute und Sonderzeichen. Er steht vor dem Speichern fest und geht im selben Aufruf mit. Die IBAN liefert nur `order/document/read.json`, das ist ein zusätzlicher Aufruf. Zeilen, die jemand in CashCtrl unter die Notizen des Syncs schreibt, zählen nicht zur Prüfsumme und bleiben beim Aktualisieren erhalten. `lastUpdatedBy` wäre kein Ersatz, weil auch Bankimport und Zahlungsdatei es ändern.
 
 Die Felder müssen in jeder Organisation einmal angelegt werden. Der Sync findet sie über die Bezeichnung. Gefiltert wird mit dem technischen Namen (`customField<Id>`), und die Belegliste liefert die Werte mit.
 
@@ -224,7 +224,7 @@ Die Felder müssen in jeder Organisation einmal angelegt werden. Der Sync findet
 | `items[]` | eine Position pro Moco-Position: Titel, Bruttobetrag, Konto aus der Kategorie, Steuercode |
 | `reference` | Zahlungsreferenz (7.3) |
 | `file_url` | PDF-Anhang |
-| Link, Belegnummer des Lieferanten | Notizen |
+| Link, `receipt_identifier`, `info` (Zusatzinfo) | Notizen, je eine Zeile in dieser Reihenfolge (7.3) |
 
 Status: Neue Belege erhalten «Offen», bei Änderungen bleibt der vorhandene Status.
 
@@ -279,6 +279,9 @@ Rechnungen aus `EnergyCreditNoteService` laufen ohne Änderung über diesen Weg,
 - QR-IBAN: Referenz auf 27 Ziffern mit führenden Nullen ergänzen, Prüfziffer kontrollieren.
 - Die IBAN muss bei der Person stehen und am Beleg gewählt sein (`recipientBankAccountId`).
 - Fehlt bei einer QR-IBAN eine gültige Referenz, wird der Beleg trotzdem angelegt, mit Telegram und «CashCtrl prüfen». Er ist gebucht, aber nicht zahlbar.
+- RF-Referenz: gilt auch mit normaler IBAN und steht strukturiert in der Zahlungsdatei (geprüft am 29.12.2026).
+- **Zusatzinfo** (Mitteilung vom Einzahlungsschein, Freitext): CashCtrl hat dafür kein Feld, das in die Zahlungsdatei geht. Der Sync schreibt sie immer in die Notizen, als neue Zeile nach der Belegnummer des Lieferanten. HTML-Zeichen werden maskiert.
+- **Warnung «Zusatzinfo geht nicht an die Bank»:** nur wenn die Ausgabe noch zu bezahlen ist, eine Zusatzinfo hat und weder eine gültige QR- noch eine gültige RF-Referenz. Die Bank erhält dann nur unsere Belegnummer als Mitteilung. Der Sync schreibt einen Kommentar in Moco und schickt eine ⚠️-Meldung per Telegram, beides beim Anlegen und wenn sich Zusatzinfo, Referenz oder IBAN ändern. Die Erinnerung an die Fälligkeit (E7) enthält den Hinweis nochmals. Das Label «CashCtrl prüfen» wird nicht gesetzt, weil Moco und CashCtrl übereinstimmen.
 - **Neue IBAN bei einem bekannten Lieferanten:** wird als zusätzliches Konto erfasst, nie als Ersatz, und per Telegram gemeldet. Gefälschte Rechnungen mit geänderter IBAN sind ein verbreitetes Betrugsmuster, und die Zahlungsdatei übernimmt die Angaben direkt.
 
 ### 7.4 PDF
@@ -321,7 +324,7 @@ CashCtrl hat keine Webhooks. Zahlungen und Handkorrekturen findet nur ein regelm
 
 Die beiden Labels schliessen sich aus. Gesetzt werden sie über `/taggings`, das einzelne Labels ergänzt oder entfernt und die übrigen nicht anfasst. Ob das auch bei Rechnungen und bei gesperrten Rechnungen geht, ist zu prüfen (T12).
 
-**Kommentare** nur beim Anlegen (mit Link), bei «CashCtrl prüfen» und wenn die Abweichung behoben ist. Kein Kommentar pro Aktualisierung.
+**Kommentare** nur beim Anlegen (mit Link), bei «CashCtrl prüfen», wenn die Abweichung behoben ist und bei einer Zusatzinfo, die nicht an die Bank geht (7.3). Kein Kommentar pro Aktualisierung.
 
 Die Buchhaltungsexporte von Moco («verbucht») wären eine Alternative zum Label. Sie sind für einen einmaligen Export gedacht und können Belege sperren, was den späteren Änderungen widerspricht.
 
@@ -375,6 +378,7 @@ Gleiche Regeln wie bei Bexio: Symbol zuerst, Link zu Moco und CashCtrl, keine Me
 | Angelegt, aber unvollständig (PDF, Referenz, Kontokorrent) | ⚠️ |
 | Änderung nicht übernommen (bezahlt, Monat abgeschlossen, Handkorrektur) | ⚠️ |
 | Neue IBAN bei bekanntem Lieferanten, Bezugsteuer | ⚠️ |
+| Zusatzinfo ohne QR- und ohne RF-Referenz (7.3) | ⚠️ |
 | Fehler ohne Aussicht auf Wiederholung | ❌ |
 | Täglicher Abgleich mit Befund, bald fällige Belege | ⚠️ gesammelt |
 | «Review pending», Test-Filter, Status, Stichtag, Betrag 0 | keine, nur Log |
