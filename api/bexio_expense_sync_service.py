@@ -45,6 +45,7 @@ from api.bexio_config import (
     outgoing_payment_sender,
 )
 from api.moco_client import MocoClient
+from api.moco_test_tag_filter import MocoTestTagFilter
 from api.telegram_notifier import TelegramNotifier
 
 logger = logging.getLogger("bexio_expense_sync_service")
@@ -80,7 +81,8 @@ class BexioExpenseSyncService:
 
     def __init__(self, *, bexio: BexioAPI, moco: MocoClient,
                  subdomain: str,
-                 telegram: TelegramNotifier | None = None):
+                 telegram: TelegramNotifier | None = None,
+                 test_tag_filter: MocoTestTagFilter | None = None):
         self._bexio = bexio
         self._moco = moco
         self._subdomain = subdomain
@@ -88,8 +90,18 @@ class BexioExpenseSyncService:
         # with entity context, mirroring the n8n "...Notification to Telegram"
         # nodes. Left optional so service unit tests can omit it.
         self._telegram = telegram
+        self._test_tag_filter = test_tag_filter or MocoTestTagFilter()
 
     def sync(self, body: dict) -> dict[str, Any]:
+        # Lives here rather than in the endpoint so the direct hand-off from
+        # the OCR flow is covered too. Silent: a test purchase showing up in
+        # a production deployment is expected, not something to act on.
+        if self._test_tag_filter.skips(body):
+            logger.info("expense sync: skipped (test tag filter=%s) "
+                        "source_id=%s", self._test_tag_filter.mode,
+                        body.get("id"))
+            return {"skipped": "test_tag_filter"}
+
         # Moco purchases move pending → archived once the operator has
         # filed them; an archived purchase is closed business and must not
         # be (re-)pushed to Bexio. Only `pending` is in scope. Skip

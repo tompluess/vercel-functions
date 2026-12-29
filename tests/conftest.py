@@ -70,6 +70,8 @@ def fixture_body():
 def set_env(monkeypatch):
     for k, v in TEST_ENV.items():
         monkeypatch.setenv(k, v)
+    # Optional var: tests rely on its default unless they set it themselves.
+    monkeypatch.delenv("MOCO_TEST_TAG_FILTER", raising=False)
     return TEST_ENV
 
 

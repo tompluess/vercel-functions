@@ -36,6 +36,7 @@ from api.moco_project_resolver import MocoProjectResolver
 from api.moco_purchase_client import MocoPurchaseClient
 from api.moco_supplier_matcher import MocoSupplierMatcher
 from api.moco_sync_service import MocoSyncService, TargetNotFoundError
+from api.moco_test_tag_filter import MocoTestTagFilter
 from api.moco_webhook_validator import MocoWebhookValidator
 from api.moco_client import MocoClient
 from api.smartme_energy_expense_service import SmartmeEnergyExpenseService
@@ -201,6 +202,7 @@ async def bexio_expense_sync_webhook(request: Request) -> dict[str, Any]:
             ),
             subdomain=cfg["MOCO_SUBDOMAIN"],
             telegram=notifier,
+            test_tag_filter=_build_test_tag_filter(),
         ),
     )
 
@@ -220,6 +222,7 @@ async def bexio_invoice_sync_webhook(request: Request) -> dict[str, Any]:
             ),
             subdomain=cfg["MOCO_SUBDOMAIN"],
             telegram=notifier,
+            test_tag_filter=_build_test_tag_filter(),
         ),
     )
 
@@ -366,6 +369,7 @@ async def supplier_invoice_ocr_webhook(request: Request) -> dict[str, Any]:
             moco=moco,
             subdomain=cfg["MOCO_SUBDOMAIN"],
             telegram=notifier,
+            test_tag_filter=_build_test_tag_filter(),
         )
     else:
         logger.info("ocr: Bexio credentials absent — auto-released "
@@ -492,6 +496,15 @@ def _build_notifier(cfg: dict[str, str]) -> TelegramNotifier:
         bot_token=cfg["TELEGRAM_BOT_TOKEN"],
         chat_id=cfg["TELEGRAM_CHAT_ID"],
     )
+
+
+def _build_test_tag_filter() -> MocoTestTagFilter:
+    """Filter from the optional MOCO_TEST_TAG_FILTER; unset means `exclude`."""
+    try:
+        return MocoTestTagFilter(os.environ.get("MOCO_TEST_TAG_FILTER"))
+    except ValueError as e:
+        logger.error("invalid MOCO_TEST_TAG_FILTER: %s", e)
+        raise HTTPException(500, "server_misconfigured")
 
 
 def _build_bexio_api(cfg: dict[str, str]) -> BexioAPI:
