@@ -522,6 +522,13 @@ def test_wrong_total_in_cashctrl_is_flagged(world):
         world.sync()["problems"][0])
 
 
+def test_new_document_that_owes_less_than_its_total_is_flagged(world):
+    original = world.cc.read_order
+    world.cc.read_order = lambda i: {**original(i), "open": 10.0}
+    assert "Offen sind in CashCtrl 10.00 statt 10.81" in (
+        world.sync()["problems"][0])
+
+
 # --- skipped and refused ---------------------------------------------------------------------
 
 @pytest.mark.parametrize("changes, reason", [

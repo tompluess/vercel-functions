@@ -351,6 +351,12 @@ class CashCtrlOrderWriter:
         if total != wanted.total:
             result.problems.append(f"Das Total in CashCtrl ist {total} statt "
                                    f"{wanted.total}")
+        payable = Decimal(money(stored.record.get("open")))
+        if result.action == CREATED and payable != total:
+            # Seen with reverse-charge codes: the tax was taken off what the
+            # supplier gets.
+            result.problems.append(f"Offen sind in CashCtrl {payable} statt "
+                                   f"{total}, bitte vor dem Bezahlen prüfen")
         # A value CashCtrl stores differently would look like a correction
         # by hand from now on. Payment details have their own message.
         differing = stored.order.differing_fields(wanted) - {"reference",

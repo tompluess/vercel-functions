@@ -27,13 +27,8 @@ _SALES_CODE = {_STANDARD: "UN1", _ZERO: "UNO"}
 
 @dataclass(frozen=True)
 class TaxDecision:
-    """`code` is None for an explicit 0% purchase, which needs no code.
-
-    `review_note` is a German hint for Telegram. The document is booked, but
-    someone should have a look at it.
-    """
+    """`code` is None for an explicit 0% purchase, which needs no code."""
     code: str | None
-    review_note: str | None = None
 
 
 class CashCtrlTaxCodeResolver:
@@ -47,22 +42,20 @@ class CashCtrlTaxCodeResolver:
         if vat.get("intra_eu") is True:
             raise UnsupportedTax("innergemeinschaftlicher Erwerb ist nicht "
                                  "zugeordnet")
-        reverse_charge = vat.get("reverse_charge") is True
+        if vat.get("reverse_charge") is True:
+            # CashCtrl always takes a document's amount as including tax. Of
+            # an invoice over 100.00 it would owe the supplier 92.51 and book
+            # 7.49 as tax, with BN1 as well as BN2 (tested 2026-12-30).
+            raise UnsupportedTax("Bezugsteuer lässt sich als Beleg nicht "
+                                 "richtig buchen, bitte von Hand erfassen. "
+                                 "Bei Waren aus dem Ausland ist die "
+                                 "Markierung in Moco falsch")
         if (account_no.startswith("15") and _is_negative(item)
-                and (reverse_charge or rate != _ZERO)):
+                and rate != _ZERO):
             # Needs VN2G, which the fiduciary hasn't approved yet (E11).
             # VN2 would post the input tax to the wrong side.
             raise UnsupportedTax("Gutschrift auf einem Anlagekonto: der "
                                  "Steuercode VN2G ist noch nicht freigegeben")
-        if reverse_charge:
-            # Moco's reverse-charge code carries 0%, since nothing is
-            # printed on the invoice. The tax owed is the standard rate.
-            if rate not in (_ZERO, _STANDARD):
-                raise UnsupportedTax(f"Bezugsteuer mit {_percent(rate)} ist "
-                                     f"nicht zugeordnet")
-            return TaxDecision(f"BN{family}",
-                               "Bezugsteuer: bitte prüfen, ob es wirklich "
-                               "eine Dienstleistung aus dem Ausland ist")
         if rate == _ZERO:
             return TaxDecision(None)
         prefix = _PURCHASE_PREFIX.get(rate)

@@ -16,7 +16,7 @@ from api.cashctrl_errors import CashCtrlRejected
 VENDOR_CATEGORY = 2
 ACCOUNTS = {"1100": 8, "2000": 9, "2110": 10, "4000": 16, "6500": 22,
             "1500": 30}
-TAXES = {"VN1": 13, "VN2": 14, "VR2": 16, "BN2": 18}
+TAXES = {"VN1": 13, "VN2": 14, "VR2": 16}
 OPEN, PAID, CANCELLED, ORDERED = 78, 76, 79, 80
 
 

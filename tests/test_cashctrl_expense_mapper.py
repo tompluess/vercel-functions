@@ -85,12 +85,10 @@ def test_mixed_signs_and_wrong_sum():
         item("a", 5.0, "6500")]))[0]
 
 
-def test_reverse_charge_asks_for_a_look():
+def test_reverse_charge_is_left_to_a_person():
     foreign = item("Software", 10.81, "6500", 0)
     foreign["vat"]["reverse_charge"] = True
-    result = mapped(items=[foreign])
-    assert result.order.lines[0].tax_code == "BN2"
-    assert "Bezugsteuer" in result.review_notes[0]
+    assert "Bezugsteuer" in reasons(purchase(items=[foreign]))[0]
 
 
 def test_unpayable_transfer_is_a_problem():

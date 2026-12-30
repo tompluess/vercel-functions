@@ -242,11 +242,11 @@ Status: Neue Belege erhalten «Offen», bei Änderungen bleibt der vorhandene St
 | 2.6% | VR1 | VR2 |
 | 3.8% | VS1 | VS2 |
 | 0% | kein Code | kein Code |
-| Bezugsteuer | BN1 | BN2 |
+| Bezugsteuer | nicht übernehmen, melden | nicht übernehmen, melden |
 | Gutschrift auf 15xx, 8.1% | – | VN2G, sobald geklärt |
 | anderer Satz oder kein Satz | nicht übernehmen, melden | nicht übernehmen, melden |
 
-- **Bezugsteuer:** 2026 war die Markierung in Moco beide Male falsch, es waren Warenimporte. Der Sync bucht BN1/BN2 und meldet jeden Fall zur Kontrolle per Telegram.
+- **Bezugsteuer, geändert am 30.12.2026:** Der Sync bucht sie nicht, sondern meldet den Beleg. CashCtrl versteht den Betrag eines Belegs immer inklusive Steuer (T13): Bei einer Rechnung über 100.00 bucht es mit `BN1` und `BN2` 92.51 an den Lieferanten und 7.49 als geschuldete Steuer. Der Lieferant bekäme zu wenig. `isDisplayItemGross` ändert daran nichts. Ausserdem heisst `BN2` «ohne Vorsteuer», nicht «übriger Aufwand». Betroffen sind wenige Fälle, 2026 war die Markierung in Moco beide Male falsch, es waren Warenimporte.
 - **Gutschriften auf Anlagekonten:** `VN2G` bucht auch als Beleg richtig: Nettobetrag auf dem Anlagekonto, Steuer auf 1171 im Haben (T5). Offen ist die Freigabe durch die Treuhand, weil Ziffer 405 im MWST-Formular von Hand zu korrigieren ist. Bis dahin werden solche Gutschriften nicht übernommen, sondern gemeldet.
 - **Einfuhrsteuer (VZ2)** erkennt der Sync nicht. Solche Belege von Hand erfassen.
 
@@ -285,7 +285,7 @@ Rechnungen aus `EnergyCreditNoteService` laufen ohne Änderung über diesen Weg,
 - IBAN der Ausgabe, sonst jene des Lieferanten.
 - QR-IBAN: Referenz auf 27 Ziffern mit führenden Nullen ergänzen, Prüfziffer kontrollieren.
 - Die IBAN muss bei der Person stehen und am Beleg gewählt sein (`recipientBankAccountId`).
-- Fehlt bei einer QR-IBAN eine gültige Referenz, wird der Beleg trotzdem angelegt, mit Telegram und «CashCtrl prüfen». Er ist gebucht, aber nicht zahlbar. Dasselbe gilt für Überweisungen ohne oder mit ungültiger IBAN.
+- Fehlt bei einer QR-IBAN eine gültige Referenz, wird der Beleg trotzdem angelegt, mit Telegram und «CashCtrl prüfen». Dasselbe gilt für Überweisungen ohne oder mit ungültiger IBAN. Achtung: CashCtrl nimmt dann ein vorhandenes Konto des Lieferanten, der Beleg kann also trotzdem in eine Zahlungsdatei gelangen.
 - RF-Referenz: gilt auch mit normaler IBAN und steht strukturiert in der Zahlungsdatei (geprüft am 29.12.2026).
 - **Zusatzinfo** (Mitteilung vom Einzahlungsschein, Freitext): CashCtrl hat dafür kein Feld, das in die Zahlungsdatei geht. Der Sync schreibt sie immer in die Notizen, als neue Zeile nach der Belegnummer des Lieferanten. HTML-Zeichen werden maskiert.
 - **Andere Texte im Feld Referenz** (weder QR noch RF) erreichen die Bank ebenso wenig und stehen in derselben Warnung.
@@ -385,12 +385,12 @@ Der Link öffnet den Beleg direkt: `https://<organisation>.cashctrl.com/#order/d
 | Ereignis | Meldung |
 |---|---|
 | Beleg angelegt oder geändert | keine (wie heute) |
-| Fachlich nicht übernommen (kein Lieferant, kein Konto, Fremdwährung, unbekannter Satz) | ⚠️ |
+| Fachlich nicht übernommen (kein Lieferant, kein Konto, Fremdwährung, unbekannter Satz, Bezugsteuer) | ⚠️ |
 | Angelegt, aber unvollständig (PDF, Referenz, Kontokorrent) | ⚠️ |
 | Änderung nicht übernommen (bezahlt, Monat abgeschlossen, Handkorrektur) | ⚠️ |
 | Handkorrektur in CashCtrl ohne Änderung in Moco | keine, nur Log |
 | Total weicht ab, wenn eine Zahlung nach Moco übertragen wird | ⚠️ |
-| Neue IBAN bei bekanntem Lieferanten, Bezugsteuer | ⚠️ |
+| Neue IBAN bei bekanntem Lieferanten | ⚠️ |
 | Zusatzinfo ohne QR- und ohne RF-Referenz (7.3) | ⚠️ |
 | Fehler ohne Aussicht auf Wiederholung | ❌ |
 | Täglicher Abgleich mit Befund, bald fällige Belege | ⚠️ gesammelt |
@@ -422,9 +422,9 @@ Die AGB nennen 30'000 Aufrufe pro Monat, der Support ein paar tausend pro API-Be
 
 | Vorgang | CashCtrl-Aufrufe |
 |---|---|
-| Neuer Beleg | 12 bis 20 |
-| Änderung | 8 bis 12 |
-| Webhook ohne Änderung | 1 bis 2 |
+| Neuer Beleg | 19 bis 27 |
+| Änderung | 15 bis 20 |
+| Webhook ohne Änderung | 2 |
 | Täglicher Abgleich | 3 bis 10 |
 | **Pro Monat** | **rund 1'500 bis 2'500** |
 
@@ -515,7 +515,7 @@ Alle in der Testorganisation, jeder Schreibzugriff erst nach OK.
 | T10 | Dauer eines vollständigen Laufs auf Vercel | E4 | offen |
 | T11 | Lösen Label und Zahlung über die Moco-API einen Webhook aus? Kommt einer, wenn eine Rechnung überfällig wird? | 9.4, E15 | offen |
 | T12 | Labels an Rechnungen und gesperrten Rechnungen setzen | 9.1 | offen |
-| T13 | Ausgaben-Sync gegen die Testorganisation: PDF, Referenz nach einer Änderung, Wechsel des Lieferanten, Total bei Bezugsteuer, Privatzahlung | 7.1, 7.3, 7.4 | offen |
+| T13 | Ausgaben-Sync gegen die Testorganisation: PDF, Referenz nach einer Änderung, Wechsel des Lieferanten, Total bei Bezugsteuer, Privatzahlung | 7.1, 7.3, 7.4 | 30.12.2026: alles in Ordnung ausser Bezugsteuer (7.1). Neuer Beleg 2.6 bis 4.1 s ohne die Aufrufe an Moco, 19 bis 27 Aufrufe; Änderung 15 bis 20; ohne Änderung 2. Labels in Moco nicht geprüft (T12) |
 
 T11 und T12 schreiben in Moco, an Belegen mit Label «Test». Vorher muss E3 umgesetzt sein.
 

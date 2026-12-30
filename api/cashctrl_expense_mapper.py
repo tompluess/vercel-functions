@@ -39,12 +39,11 @@ _FILE_EXTENSION = re.compile(r"\.(pdf|jpe?g|png|heic)\b", re.IGNORECASE)
 
 @dataclass(frozen=True)
 class MappedExpense:
-    """`problems` leave the document booked but unfinished, `review_notes`
-    only ask for a look. `unsent_text` is what the supplier wanted to see on
-    the payment but the bank won't get. All texts are German."""
+    """`problems` leave the document booked but unfinished. `unsent_text` is
+    what the supplier wanted to see on the payment but the bank won't get.
+    All texts are German."""
     order: CashCtrlOrder
     problems: tuple[str, ...] = ()
-    review_notes: tuple[str, ...] = ()
     unsent_text: str | None = None
 
 
@@ -61,7 +60,7 @@ class CashCtrlExpenseMapper:
             reasons.append(f"Die Währung ist {purchase.get('currency')}, "
                            f"bitte von Hand in CashCtrl erfassen")
         total = Decimal(str(purchase["gross_total"]))
-        lines, review_notes = self._lines(purchase, total, reasons)
+        lines = self._lines(purchase, total, reasons)
         if reasons:
             raise NotTransferable(reasons)
 
@@ -85,16 +84,19 @@ class CashCtrlExpenseMapper:
         problems, unsent = (), None
         if is_to_be_transferred(purchase):
             if payment.problem:
-                problems = (f"{payment.problem}: Der Beleg ist gebucht, aber "
-                            f"nicht zahlbar",)
+                # Not "can't be paid": CashCtrl falls back to an account the
+                # supplier already has.
+                problems = (f"{payment.problem}. Bitte vor dem Bezahlen in "
+                            f"Moco ergänzen, CashCtrl nimmt sonst ein "
+                            f"vorhandenes Konto des Lieferanten",)
             if not payment.reference:
                 unsent = " / ".join(filter(None, (
                     one_line(payment.unusable_reference), info))) or None
-        return MappedExpense(order, problems, tuple(review_notes), unsent)
+        return MappedExpense(order, problems, unsent)
 
     def _lines(self, purchase: dict, total: Decimal,
-               reasons: list[str]) -> tuple[list[OrderLine], list[str]]:
-        lines, review_notes, amounts = [], [], []
+               reasons: list[str]) -> list[OrderLine]:
+        lines, amounts = [], []
         for n, item in enumerate(purchase.get("items") or [], start=1):
             amount = Decimal(str(item["gross_total"]))
             amounts.append(amount)
@@ -110,8 +112,6 @@ class CashCtrlExpenseMapper:
             except UnsupportedTax as exc:
                 reasons.append(f"Position {n}: {exc}")
                 continue
-            if tax.review_note and tax.review_note not in review_notes:
-                review_notes.append(tax.review_note)
             lines.append(OrderLine(
                 account_no=account,
                 name=_line_name(item, purchase),
@@ -123,7 +123,7 @@ class CashCtrlExpenseMapper:
         elif sum(amounts) != total:
             reasons.append(f"Die Positionen ergeben {money(sum(amounts))}, "
                            f"das Total ist {money(total)}")
-        return lines, review_notes
+        return lines
 
 
 def is_to_be_transferred(purchase: dict) -> bool:

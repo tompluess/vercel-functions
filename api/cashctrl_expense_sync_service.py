@@ -34,7 +34,6 @@ from api.cashctrl_order_writer import (
     FOREIGN,
     KEPT,
     SETTLED,
-    UPDATED,
     CashCtrlOrderWriter,
     OrderRequest,
     OrderResult,
@@ -233,10 +232,6 @@ class CashCtrlExpenseSyncService:
 
         first_time = not (has_tag(purchase, LABEL_OK)
                           or has_tag(purchase, LABEL_CHECK))
-        if first_time or result.action in (CREATED, UPDATED):
-            if expense.review_notes:
-                self._feedback.hint(purchase, f"Ausgabe {nr}",
-                                    list(expense.review_notes))
         if expense.unsent_text and (
                 first_time or result.action == CREATED
                 or result.changed & {"notes", "reference", "iban"}):

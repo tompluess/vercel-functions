@@ -22,20 +22,18 @@ def item(tax, *, gross=100, **vat):
 def test_purchase_codes(tax, account, code):
     decision = resolver.for_purchase_item(item(tax), account)
     assert decision.code == code
-    assert decision.review_note is None
 
 
 def test_rate_without_vat_object():
     assert resolver.for_purchase_item({"tax": 8.1}, "4000").code == "VN1"
 
 
-@pytest.mark.parametrize("tax", [0, 8.1])
-@pytest.mark.parametrize("account, code", [("4000", "BN1"), ("6500", "BN2")])
-def test_reverse_charge_is_booked_and_flagged(tax, account, code):
-    decision = resolver.for_purchase_item(item(tax, reverse_charge=True),
-                                          account)
-    assert decision.code == code
-    assert "Bezugsteuer" in decision.review_note
+@pytest.mark.parametrize("tax", [0, 2.6, 8.1])
+@pytest.mark.parametrize("account", ["4000", "6500", "1510"])
+def test_reverse_charge_is_never_booked(tax, account):
+    """CashCtrl would take the tax off what the supplier gets."""
+    with pytest.raises(UnsupportedTax, match="Bezugsteuer"):
+        resolver.for_purchase_item(item(tax, reverse_charge=True), account)
 
 
 @pytest.mark.parametrize("bad, message", [
@@ -43,7 +41,6 @@ def test_reverse_charge_is_booked_and_flagged(tax, account, code):
     ({"tax": True}, "fehlt"), ({"tax": "acht"}, "nicht lesbar"),
     ({"tax": "NaN"}, "nicht lesbar"),
     (item(7.7), "7.7%"), (item(19), "19%"),
-    (item(2.6, reverse_charge=True), "Bezugsteuer mit 2.6%"),
     (item(0, intra_eu=True), "innergemeinschaftlich"),
 ])
 def test_unknown_rates_are_never_booked_without_a_code(bad, message):
