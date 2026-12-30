@@ -73,7 +73,8 @@ Die Variable ist nicht Pflicht, der Standard ist `exclude`. Ein anderer Wert fü
 
 Grenzen des Labels:
 
-- Das Label muss schon beim Erfassen gesetzt sein. Wird es später ergänzt, ist der erste Webhook bereits produktiv verarbeitet. Bei Rechnungen ist das unkritisch, weil sie erst nach dem Versand laufen.
+- Moco lässt beim Erfassen einer Ausgabe kein Label zu, der erste Webhook kommt also immer ohne «Test» (30.12.2026). Darum zuerst **ohne Lieferant** speichern, dann das Label setzen und erst danach den Lieferanten. Ohne Lieferant legt Bexio nichts an.
+- Test-Ausgaben nie über Posteingang oder Sammelupload erfassen: Das löst die produktive OCR aus, die eine Ausgabe ohne «Test» anlegen und an Bexio übergeben kann. Bei Rechnungen ist das unkritisch, weil sie erst nach dem Versand laufen.
 - Trägt ein Beleg «Test» und existiert schon in der produktiven Buchhaltung, bleibt er dort. Der Sync meldet das per Telegram.
 - Per OCR erstellte Ausgaben tragen kein «Test». OCR bleibt im Testprojekt ohne Webhook und wird über die bestehenden Skripte geprüft.
 - Test-Belege verbrauchen echte Moco-Nummern und erscheinen in Moco-Auswertungen, bis sie dort gelöscht sind.
@@ -125,10 +126,9 @@ Jeder Schritt prüft zuerst, ob er schon erledigt ist. Bricht der Ablauf nach Sc
 
 Moco wartet höchstens 10 Sekunden auf eine Antwort und wiederholt danach den Webhook. Das ist sehr wahrscheinlich eine Ursache der doppelten Bexio-Belege: Der erste Aufruf läuft noch, während der zweite schon sucht und nichts findet. Eine zweite Ursache ist der heutige Suchschlüssel: Ändert jemand Lieferantenname oder Rechnungsnummer, findet der Sync den alten Beleg nicht mehr. Beides ist aus Code und Doku abgeleitet, nicht mit Logs belegt.
 
-**E4, offen bis T10: synchron oder mit Warteschlange?**
+**E4, entschieden 30.12.2026: synchron, ohne Warteschlange.** Gemessen am 30.12.2026 auf Vercel (Region Frankfurt), mit allen Aufrufen an Moco: neuer Beleg 6.5 s beim ersten Lauf nach einer Pause, 3.5 s mit zwei Positionen und PDF, Änderung 1.6 s, Löschung 0.5 s.
 
-- **A (Empfehlung):** synchron wie heute. Geschätzt 2 bis 5 Sekunden pro neuem Beleg. Im Test messen (T10). Liegt ein Wert über 8 Sekunden, auf B wechseln.
-- B: Vercel Queues, sofort antworten, im Hintergrund verarbeiten. Robuster, aber noch Beta und eine weitere Komponente.
+Der Sync schreibt die Dauer jedes Laufs ins Log. Liegen Werte über 8 Sekunden, wäre Vercel Queues die Alternative: sofort antworten, im Hintergrund verarbeiten. Robuster, aber noch Beta und eine weitere Komponente.
 
 ### 5.3 Parallele Webhooks
 
@@ -364,7 +364,7 @@ Die Bankdatei wird nur noch in CashCtrl importiert. Der tägliche Abgleich liest
 
 1. **Moco → CashCtrl:** alle seit dem letzten Lauf geänderten Ausgaben und Rechnungen (`updated_after`) durch denselben Sync schicken. Das fängt verpasste Webhooks auf. Belege mit «CashCtrl prüfen» meldet er nicht jedes Mal erneut, ausser Duplikate (5.3).
 2. **CashCtrl → Moco:** Belegliste lesen, bei geänderten Belegen Zahlungen übernehmen.
-3. **Kontrolle:** doppelte Nummern, Belege mit fehlendem PDF, in Moco oder in CashCtrl gelöschte Belege. Dazu vergleicht er alle noch nicht bezahlten Belege, auch solche mit «Zahlung beauftragt», in den Feldern aus Kapitel 6 mit Moco (IBAN, Lieferant, Total, Zahlungsreferenz, Status). Eine Abweichung führt zu «CashCtrl prüfen» mit Kommentar und Telegram. Das Label zeigt, dass der Fall bekannt ist, darum kommt die Meldung nur einmal. Bis auf die IBAN steht alles in der Belegliste, für sie braucht es einen Aufruf pro offenem Beleg. Die Konten der Person zu prüfen genügt nicht, weil der Beleg auf eines davon verweist. Wer eine IBAN ändert und vor dem nächsten Lauf bezahlt, bleibt unbemerkt, dagegen hilft nur die Kontrolle im E-Banking.
+3. **Kontrolle:** doppelte Nummern, Belege mit fehlendem PDF, in Moco oder in CashCtrl gelöschte Belege. Dazu vergleicht er alle noch nicht bezahlten Belege, auch solche mit «Zahlung beauftragt», in den Feldern aus Kapitel 6 mit Moco (IBAN, Lieferant, Total, Zahlungsreferenz, Status). Eine Abweichung führt zu «CashCtrl prüfen» mit Kommentar und Telegram. Das Label zeigt, dass der Fall bekannt ist, darum kommt die Meldung nur einmal. Offene Fälle listet der Abgleich nicht täglich auf, das Label «CashCtrl prüfen» wird in Moco von Hand kontrolliert (entschieden 30.12.2026). Bis auf die IBAN steht alles in der Belegliste, für sie braucht es einen Aufruf pro offenem Beleg. Die Konten der Person zu prüfen genügt nicht, weil der Beleg auf eines davon verweist. Wer eine IBAN ändert und vor dem nächsten Lauf bezahlt, bleibt unbemerkt, dagegen hilft nur die Kontrolle im E-Banking.
 4. **Fälligkeiten:** offene Einkaufsrechnungen, die in 5 Tagen fällig werden (E7). Gemeldet wird ein Beleg 5 Tage vor der Fälligkeit, also einmal. Am Montag kommen die Belege dazu, deren Erinnerung auf Samstag oder Sonntag fiel, sie sind also in 3 oder 4 Tagen fällig. Besteht eine Abweichung aus Punkt 3 noch oder fehlt die IBAN, steht das in der Erinnerung.
 5. **Telegram:** eine Zusammenfassung, nur wenn etwas zu tun ist.
 
@@ -376,7 +376,7 @@ Der Lauf merkt sich keinen Stand. Er prüft alles, was in Moco in den letzten 7 
 
 ### 9.4 Keine Endlosschleife
 
-Label und Zahlung lösen in Moco vermutlich selbst wieder einen Webhook aus. Der Sync erkennt am unveränderten Soll-Zustand, dass nichts zu tun ist, und schreibt nichts. Labels werden nur gesetzt, wenn sie sich ändern. Den Header `X-Moco-Origin: api` nur zu loggen genügt: Als Filter würde er auch gewollte Änderungen über die API verwerfen.
+Ein Label über die API löste im Test keinen Webhook aus (T11), bei Zahlungen ist das offen. Kommt doch einer: Der Sync erkennt am unveränderten Soll-Zustand, dass nichts zu tun ist, und schreibt nichts. Labels werden nur gesetzt, wenn sie sich ändern. Den Header `X-Moco-Origin: api` nur zu loggen genügt: Als Filter würde er auch gewollte Änderungen über die API verwerfen.
 
 **E15, entschieden: Die Bexio-Endpunkte überspringen Änderungen, die über die Moco-API entstehen.** Dieselben Webhooks gehen auch an die Bexio-Endpunkte. Falls Label oder Zahlung einen Webhook auslösen (T11):
 
@@ -409,6 +409,8 @@ Der Link öffnet den Beleg direkt: `https://<organisation>.cashctrl.com/#order/d
 | Fehler ohne Aussicht auf Wiederholung | ❌ |
 | Täglicher Abgleich mit Befund, bald fällige Belege | ⚠️ gesammelt |
 | «Review pending», Test-Filter, Status, Stichtag, Betrag 0 | keine, nur Log |
+
+**Wiederholungen** (30.12.2026): Beim Erfassen kommen mehrere Webhooks innert Sekunden. Dieselbe Meldung zum selben Beleg geht darum innert 10 Minuten nur einmal raus. Danach meldet jeder weitere Webhook sie wieder, solange das Problem besteht, denn ein stilles Telegram soll heissen, dass alles funktioniert hat. Ein anderer Grund oder ein neuer Fall nach «Erledigt» wird sofort gemeldet. Den Zeitpunkt liest der Sync aus seinem letzten Kommentar in Moco. Sind die Kommentare nicht lesbar, meldet er lieber doppelt.
 
 ## 11. OCR und Freigabe
 
@@ -526,10 +528,10 @@ Alle in der Testorganisation, jeder Schreibzugriff erst nach OK.
 | T7 | Zahlungsdatei mit normaler IBAN | Kapitel 14 | Inhalt richtig (29.12.2026), nicht hochgeladen |
 | T8 | Person ändern: bleiben Ids von Adresse und Bankkonto? (Adresse bereits bestätigt) | Kapitel 8 | ja, wenn die Ids mitgeschickt werden (29.12.2026) |
 | T9 | Eigene Felder: in Liste und Beleg lesbar, filterbar? Kommen die Werte des Belegs unverändert zurück? | Kapitel 6 | ja (29.12.2026) |
-| T10 | Dauer eines vollständigen Laufs auf Vercel | E4 | offen |
-| T11 | Lösen Label und Zahlung über die Moco-API einen Webhook aus? Kommt einer, wenn eine Rechnung überfällig wird? | 9.4, E15 | offen |
-| T12 | Labels an Rechnungen und gesperrten Rechnungen setzen | 9.1 | offen |
-| T13 | Ausgaben-Sync gegen die Testorganisation: PDF, Referenz nach einer Änderung, Wechsel des Lieferanten, Total bei Bezugsteuer, Privatzahlung | 7.1, 7.3, 7.4 | 30.12.2026: alles in Ordnung ausser Bezugsteuer (7.1). Neuer Beleg 2.6 bis 4.1 s ohne die Aufrufe an Moco, 19 bis 27 Aufrufe; Änderung 15 bis 20; ohne Änderung 2. Labels in Moco nicht geprüft (T12) |
+| T10 | Dauer eines vollständigen Laufs auf Vercel | E4 | 30.12.2026: neuer Beleg 3.5 bis 6.5 s, Änderung 1.6 s |
+| T11 | Lösen Label und Zahlung über die Moco-API einen Webhook aus? Kommt einer, wenn eine Rechnung überfällig wird? | 9.4, E15 | Label an Ausgaben: kein Webhook beobachtet (30.12.2026). Ein nachträglich angehängtes PDF löst auch keinen aus, es kommt mit der nächsten Änderung oder dem täglichen Abgleich. Zahlung und Rechnungen offen |
+| T12 | Labels an Rechnungen und gesperrten Rechnungen setzen | 9.1 | Ausgaben ja (30.12.2026), Rechnungen offen |
+| T13 | Ausgaben-Sync gegen die Testorganisation: PDF, Referenz nach einer Änderung, Wechsel des Lieferanten, Total bei Bezugsteuer, Privatzahlung | 7.1, 7.3, 7.4 | 30.12.2026: alles in Ordnung ausser Bezugsteuer (7.1). Neuer Beleg 2.6 bis 4.1 s ohne die Aufrufe an Moco, 19 bis 27 Aufrufe; Änderung 15 bis 20; ohne Änderung 2. Danach mit echten Webhooks geprüft: Anlegen, Änderung, IBAN von Hand geändert und wieder angeglichen, Löschung |
 
 T11 und T12 schreiben in Moco, an Belegen mit Label «Test». Vorher muss E3 umgesetzt sein.
 
@@ -542,7 +544,7 @@ Das Geschäftsjahr 2027 ist in der Testorganisation angelegt. CashCtrl hat es da
 | E1 | Testumgebung | entschieden 29.12.2026: eigenes Projekt, `main` deployt alle Projekte, kein Staging-Branch |
 | E2 | Umfang von `cashctrl-prod` | entschieden 29.12.2026: alle Endpunkte dieser Moco-Instanz, Umzug am Ende des Parallelbetriebs |
 | E3 | Test-Filter auch für Bexio | entschieden 29.12.2026: ja, als erster PR |
-| E4 | synchron oder Warteschlange | offen bis T10, Empfehlung synchron |
+| E4 | synchron oder Warteschlange | entschieden 30.12.2026: synchron (T10) |
 | E5 | Schutz vor doppelten Belegen | entschieden 29.12.2026: keine Sperre, Kontrolle vor und nach dem Schreiben und jeden Werktag. Kein Redis |
 | E6 | Handkorrekturen in CashCtrl | entschieden 29.12.2026: bleiben. Angepasst 30.12.2026: sofort gemeldet nur, was die Zahlung verändert (IBAN, Lieferant, Total, Referenz, storniert, gelöscht), alles andere erst bei einem Konflikt mit einer Änderung aus Moco. Erkannt über die Felder `moco-id` und `sync-hash` |
 | E7 | Zahlungsdatei | entschieden 29.12.2026: von Hand, mit Erinnerung per Telegram |

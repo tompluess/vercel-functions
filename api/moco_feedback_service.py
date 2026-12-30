@@ -5,13 +5,16 @@ CashCtrl and no change from Moco is pending, «CashCtrl prüfen» means someone
 has to look at it. A comment names the reason, Telegram carries the same text.
 
 Labels are only written when they change, because writing one may trigger the
-next webhook. Such a webhook must not repeat a message either, hence `quiet`.
+next webhook. Several webhooks within seconds are normal (create, label,
+supplier), so the same message isn't repeated within `REPEAT_AFTER`. After
+that it is: silence in Telegram has to mean that everything worked.
 
 Everything here is a side effect of a sync that already happened: failures
 are logged, never raised.
 """
 
 import logging
+from datetime import datetime, timedelta, timezone
 from typing import Callable
 from urllib import error as urlerror
 
@@ -23,19 +26,22 @@ logger = logging.getLogger("moco_feedback_service")
 LABEL_OK = "CashCtrl"
 LABEL_CHECK = "CashCtrl prüfen"
 
+REPEAT_AFTER = timedelta(minutes=10)
+_RESOLVED = "Erledigt."
+
 _URL_PATHS = {"Purchase": "purchases", "Invoice": "invoices"}
 
 
 class MocoFeedbackService:
     def __init__(self, *, moco: MocoClient, telegram: TelegramNotifier | None,
-                 subdomain: str, record_type: str, quiet: bool = False):
-        """`quiet`: the webhook was caused by a change over the Moco API, so
-        a record that is already flagged isn't reported again."""
+                 subdomain: str, record_type: str,
+                 now: Callable[[], datetime] = lambda: datetime.now(
+                     timezone.utc)):
         self._moco = moco
         self._telegram = telegram
         self._subdomain = subdomain
         self._record_type = record_type
-        self._quiet = quiet
+        self._now = now
 
     def url(self, record_id: int) -> str:
         return (f"https://{self._subdomain}.mocoapp.com/"
@@ -51,21 +57,21 @@ class MocoFeedbackService:
             # The label is what remembers that the comment was written.
             # Without it, every webhook would add another one.
             return
-        self._comment(record, f"Erledigt. {location}" if flagged
+        self._comment(record, f"{_RESOLVED} {location}" if flagged
                       else location)
 
     def flag(self, record: dict, title: str, lines: list[str], *,
              icon: str = "⚠️") -> None:
         """Something needs a person. `title` and `lines` are German."""
-        if self._quiet and has_tag(record, LABEL_CHECK):
-            logger.info("moco feedback: already flagged %s id=%s",
+        text = "\n".join([f"{icon} {title}", *(f"- {line}" for line in lines)])
+        if has_tag(record, LABEL_CHECK) and self._just_said(record, text):
+            logger.info("moco feedback: just reported %s id=%s",
                         self._record_type, record.get("id"))
             return
         # Telegram first: it has to get out even if Moco refuses the label.
         self.hint(record, title, lines, icon=icon)
         self._set_label(record, LABEL_CHECK, LABEL_OK)
-        self._comment(record, "\n".join([f"{icon} {title}",
-                                         *(f"- {line}" for line in lines)]))
+        self._comment(record, text)
 
     def hint(self, record: dict, title: str, lines: list[str], *,
              icon: str = "⚠️", comment: bool = False) -> None:
@@ -76,6 +82,28 @@ class MocoFeedbackService:
                 f"{text}\nMoco: {self.url(record['id'])}")
         if comment:
             self._comment(record, text)
+
+    def _just_said(self, record: dict, text: str) -> bool:
+        """Is `text` the sync's latest word on this record, and recent? If
+        the comments can't be read, better repeat a message than lose one."""
+        found: list[dict] = []
+        self._attempt("reading comments", record, lambda: found.extend(
+            self._moco.list_comments(commentable_id=record["id"],
+                                     commentable_type=self._record_type)))
+        for comment in found:
+            said = str(comment.get("text") or "")
+            if " ".join(said.split()) == " ".join(text.split()):
+                return self._is_recent(comment.get("created_at"))
+            if said.startswith(("⚠️", "❌", _RESOLVED)):
+                return False  # something else happened since
+        return False
+
+    def _is_recent(self, created_at: str | None) -> bool:
+        try:
+            created = datetime.fromisoformat(created_at or "")
+            return self._now() - created < REPEAT_AFTER
+        except (TypeError, ValueError):  # no date, or without a time zone
+            return False
 
     def _set_label(self, record: dict, wanted: str, unwanted: str) -> bool:
         done = True

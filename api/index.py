@@ -614,7 +614,7 @@ def _build_cashctrl_expense_sync(
                                      api_key=cfg["MOCO_API_KEY"]),
         feedback=MocoFeedbackService(
             moco=moco, telegram=notifier, subdomain=cfg["MOCO_SUBDOMAIN"],
-            record_type="Purchase", quiet=by_api),
+            record_type="Purchase"),
         cashctrl_url=f"https://{cfg['CASHCTRL_SUBDOMAIN']}.cashctrl.com/",
         sync_from=sync_from,
         private_accounts={str(k): str(v)

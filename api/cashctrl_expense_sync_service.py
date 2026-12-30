@@ -12,6 +12,7 @@ See `specs/SPEC_cashctrl_sync.md`.
 
 import logging
 import re
+import time
 from datetime import date
 from decimal import Decimal
 from urllib import error as urlerror
@@ -90,6 +91,7 @@ class CashCtrlExpenseSyncService:
         self._by_api = by_api
 
     def sync(self, body: dict) -> dict:
+        started = time.monotonic()
         try:
             purchase = self._purchases.get_purchase(body["id"])
         except urlerror.HTTPError as exc:
@@ -114,8 +116,9 @@ class CashCtrlExpenseSyncService:
         except CashCtrlAccountMissing as exc:
             return self._not_transferable(purchase, [str(exc)])
         outcome = self._follow_up(purchase, company, expense, result)
-        logger.info("cashctrl expense: id=%s used %s CashCtrl calls",
-                    purchase["id"], self._orders.call_count)
+        logger.info("cashctrl expense: id=%s %s in %.1f s, %s CashCtrl calls",
+                    purchase["id"], result.action, time.monotonic() - started,
+                    self._orders.call_count)
         return outcome
 
     def sync_deleted(self, body: dict) -> dict:

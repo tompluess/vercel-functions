@@ -3,7 +3,7 @@ service and id resolver, on top of an in-memory CashCtrl and Moco. All data is
 made up."""
 
 import io
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
 from urllib import error as urlerror
 
 import pytest
@@ -35,6 +35,8 @@ class FakeMoco:
         self.comments, self.tag_calls = [], []
         self.file = b"%PDF-1.4"
         self.tag_error = None
+        self.now = datetime(2027, 1, 5, 9, 0, tzinfo=timezone.utc)
+        self.history = []
 
     def get_purchase(self, purchase_id):
         assert purchase_id == 900
@@ -65,6 +67,16 @@ class FakeMoco:
     def post_comment(self, *, commentable_id, commentable_type, text):
         assert (commentable_id, commentable_type) == (900, "Purchase")
         self.comments.append(text)
+        if isinstance(self.history, Exception):
+            return
+        self.history.insert(0, {"text": text, "created_at":
+                                self.now.strftime("%Y-%m-%dT%H:%M:%SZ")})
+
+    def list_comments(self, *, commentable_id, commentable_type):
+        assert (commentable_id, commentable_type) == (900, "Purchase")
+        if isinstance(self.history, Exception):
+            raise self.history
+        return self.history
 
 
 class World:
@@ -85,7 +97,7 @@ class World:
             moco=self.moco, purchases=self.moco,
             feedback=MocoFeedbackService(
                 moco=self.moco, telegram=self, subdomain="example",
-                record_type="Purchase", quiet=by_api),
+                record_type="Purchase", now=lambda: self.moco.now),
             cashctrl_url="https://example.cashctrl.com/",
             sync_from=date(2027, 1, 1), private_accounts={"7": "2110"},
             test_tag_filter=MocoTestTagFilter(mode), by_api=by_api)
@@ -337,7 +349,7 @@ def test_correction_that_changes_the_payment_stays_flagged(synced, correct,
     assert synced.cc.writes == []
     assert synced.tags == ["CashCtrl prüfen"]
     synced.clear()
-    synced.sync(by_api=True)
+    synced.sync()
     assert synced.telegram == synced.moco.comments == []
 
 
@@ -409,14 +421,38 @@ def test_solved_once_moco_agrees(synced):
     assert synced.sync(changes={"title": "Neu"})["action"] == "updated"
 
 
-def test_webhook_caused_by_our_own_label_does_not_repeat_the_message(synced):
-    synced.order["statusId"] = ORDERED
-    synced.sync(changes={"title": "Neu"})
-    synced.clear()
-    synced.sync(by_api=True)
-    assert synced.telegram == synced.moco.comments == []
-    synced.sync()  # a person saved it again, and it still doesn't fit
-    assert len(synced.telegram) == len(synced.moco.comments) == 1
+def test_same_message_is_not_repeated_within_ten_minutes(world):
+    supplier = world.moco.purchase["company"]
+    world.sync(changes={"company": None})
+    assert len(world.telegram) == len(world.moco.comments) == 1
+    for by_api in (True, False):
+        world.moco.now += timedelta(minutes=4)
+        world.sync(by_api=by_api)
+    assert len(world.telegram) == len(world.moco.comments) == 1
+    # Silence in Telegram must not look like success.
+    world.moco.now += timedelta(minutes=2)
+    world.sync()
+    assert len(world.telegram) == len(world.moco.comments) == 2
+    world.sync(changes={"company": supplier})
+    assert world.moco.comments[-1].startswith("Erledigt")
+    # Solved in between: a new case, however soon.
+    world.sync(changes={"company": None})
+    assert len(world.telegram) == 3
+
+
+def test_another_reason_is_reported_at_once(world):
+    world.sync(changes={"company": None})
+    world.sync(changes={"currency": "EUR"})
+    assert "EUR" in world.telegram[1]
+    world.sync(changes={"currency": "CHF"})
+    assert len(world.telegram) == 3
+
+
+def test_message_is_repeated_if_the_comments_cannot_be_read(world):
+    world.sync(changes={"company": None})
+    world.moco.history = urlerror.URLError("unreachable")
+    world.sync()
+    assert len(world.telegram) == 2
 
 
 def test_documents_without_checksum_are_never_touched(synced):

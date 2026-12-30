@@ -153,6 +153,18 @@ class MocoClient:
             raw = resp.read()
         return json.loads(raw) if raw else {}
 
+    def list_comments(self, *, commentable_id: int,
+                      commentable_type: str) -> list[dict]:
+        """GET /comments of one record, newest first (first page only)."""
+        query = urlparse.urlencode({"commentable_id": commentable_id,
+                                 "commentable_type": commentable_type})
+        req = urlrequest.Request(f"{self._base_url}/comments?{query}",
+                                 headers=self._auth_headers)
+        with urlrequest.urlopen(req, timeout=self.HTTP_TIMEOUT_SECONDS) as resp:
+            comments = json.loads(resp.read())
+        return sorted(comments, key=lambda c: c.get("created_at") or "",
+                      reverse=True)
+
     def add_tags(self, record_type: str, record_id: int,
                  tags: list[str]) -> None:
         """PATCH /taggings/{type}/{id} — add labels, keep the others."""

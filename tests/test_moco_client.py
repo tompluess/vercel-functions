@@ -132,3 +132,15 @@ def test_list_customers_uses_type_customer(client, calls):
         "https://solar.mocoapp.com/api/v1/companies"
         "?type=customer&per_page=100&page=1"
     )
+
+
+def test_list_comments_of_one_record_newest_first(client, calls):
+    calls["responses"] = [json.dumps([
+        {"text": "alt", "created_at": "2027-01-05T08:00:00Z"},
+        {"text": "neu", "created_at": "2027-01-05T09:00:00Z"},
+    ]).encode()]
+    result = client.list_comments(commentable_id=900,
+                                  commentable_type="Purchase")
+    assert [c["text"] for c in result] == ["neu", "alt"]
+    assert calls["calls"][0]["url"].endswith(
+        "/comments?commentable_id=900&commentable_type=Purchase")

@@ -3,6 +3,7 @@ and error mapping. CashCtrl is the in-memory fake, Moco and Telegram are
 stubbed at urlopen. All data is made up."""
 
 import json
+from datetime import datetime, timezone
 from urllib import error as urlerror
 
 import pytest
@@ -24,7 +25,8 @@ def state(set_env, monkeypatch):
     for name, value in ENV.items():
         monkeypatch.setenv(name, value)
     fake = FakeCashCtrl()
-    state = {"cashctrl": fake, "purchase": purchase(), "calls": []}
+    state = {"cashctrl": fake, "purchase": purchase(), "calls": [],
+             "comments": []}
 
     def build(*, subdomain, api_key):
         assert (subdomain, api_key) == ("example", "key")
@@ -37,6 +39,12 @@ def state(set_env, monkeypatch):
             return FakeUrlopenResponse(json.dumps(state["purchase"]).encode())
         if "/companies/42" in req.full_url:
             return FakeUrlopenResponse(json.dumps(company()).encode())
+        if "/comments" in req.full_url:
+            if payload:
+                state["comments"].append({
+                    **payload, "created_at":
+                    datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")})
+            return FakeUrlopenResponse(json.dumps(state["comments"]).encode())
         if "files.example" in req.full_url:
             return FakeUrlopenResponse(b"%PDF-1.4")
         return FakeUrlopenResponse(b"{}")
@@ -84,12 +92,20 @@ def test_delete_event(state):
     assert "gelöscht" in telegram(state)[0]
 
 
-def test_origin_header_only_silences_repeated_messages(state):
-    state["purchase"].update(company=None, tags=["CashCtrl prüfen"])
-    post(event="update", **{"x-moco-origin": "api"})
-    assert telegram(state) == []
+def test_message_is_not_repeated_by_the_next_webhook(state):
+    state["purchase"]["company"] = None
+    post()
+    state["purchase"]["tags"] = ["CashCtrl prüfen"]
     post(event="update")
     assert len(telegram(state)) == 1
+
+
+def test_origin_header_reaches_the_service(state):
+    """Nobody touched the purchase: a deleted document isn't recreated."""
+    state["purchase"]["tags"] = ["CashCtrl"]
+    response = post(event="update", **{"x-moco-origin": "api"})
+    assert response.json()["action"] == "kept"
+    assert post(event="update").json()["action"] == "created"
 
 
 def test_test_deployment_marks_its_messages(state, monkeypatch):
