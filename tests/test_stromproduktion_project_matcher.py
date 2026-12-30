@@ -9,34 +9,34 @@ from api.stromproduktion_project_matcher import (
 )
 
 
-# Mirrors the real Stromproduktion project landscape (names + customer +
+# Mirrors the Stromproduktion project landscape (invented names; customer +
 # tags as returned by GET /projects, pulled live from the account this
 # feature was built against).
 PROJECTS = [
-    {"id": 1, "name": "Meierhofweg10_Emmen Contracting/Einspeisung",
+    {"id": 1, "name": "Musterhofweg10_Musterwil Contracting/Einspeisung",
      "tags": ["Contracting", "Stromproduktion"],
      "customer": {"id": 762378092, "name": "CKW AG"},
      "custom_properties": {"Kommission": None}},
-    {"id": 2, "name": "Lindershalde_Rengg Contracting/Einspeisung",
+    {"id": 2, "name": "Sonnenhalde_Beispielberg Contracting/Einspeisung",
      "tags": ["Contracting", "Stromproduktion"],
      "customer": {"id": 762378092, "name": "CKW AG"},
      "custom_properties": {"Kommission": None}},
-    {"id": 3, "name": "Krugel1_Oberkirch - Contracting/Einspeisung",
+    {"id": 3, "name": "Mattenhof1_Musterdorf - Contracting/Einspeisung",
      "tags": ["Contracting", "Stromproduktion", "ZEV"],
      "customer": {"id": 762378092, "name": "CKW AG"},
      "custom_properties": {"Kommission": None}},
-    {"id": 4, "name": "Hauptstrasse33_Leimbach Contracting/Einspeisung",
+    {"id": 4, "name": "Hauptstrasse33_Beispielwil Contracting/Einspeisung",
      "tags": ["Contracting", "Stromproduktion"],
      "customer": {"id": 900000001, "name": "AEW Energie AG"},
-     "custom_properties": {"Kommission": "#Hauptstrasse33_Leimbach"}},
-    {"id": 5, "name": "Haulihof - EGBB Einspeisung",
+     "custom_properties": {"Kommission": "#Hauptstrasse33_Beispielwil"}},
+    {"id": 5, "name": "Sonnenhof - EGBB Einspeisung",
      "tags": ["Contracting", "Stromproduktion"],
      "customer": {"id": 900000002,
                   "name": "EGBB Elektrizitäts Genossenschaft Boswil Bünzen"},
      "custom_properties": {"Kommission": None}},
     # Unlabeled decoy — must be invisible even though its customer + name
     # tokens would otherwise match.
-    {"id": 99, "name": "Meierhofweg10_Emmen Sanierung",
+    {"id": 99, "name": "Musterhofweg10_Musterwil Sanierung",
      "tags": ["Sanierung"],
      "customer": {"id": 762378092, "name": "CKW AG"},
      "custom_properties": {}},
@@ -61,7 +61,7 @@ def test_supplier_name_matches_customer_despite_different_company_id():
     customer, but the names still line up via substring matching."""
     m = StromproduktionProjectMatcher(PROJECTS)
     match = m.match(supplier_name=CKW_SUPPLIER_NAME,
-                    objekt="Produktion PVA HEIV Meierhofweg 10")
+                    objekt="Produktion PVA XYZ Musterhofweg 10")
     assert match.status == "matched"
     assert match.project["id"] == 1
     assert match.tier == "tokens"
@@ -71,7 +71,7 @@ def test_objekt_tokens_disambiguate_among_same_customers_projects():
     """CKW has 3 Stromproduktion projects; the address tokens in the
     Objekt must pick the right one, not just "any CKW project"."""
     m = StromproduktionProjectMatcher(PROJECTS)
-    match = m.match(supplier_name="CKW AG", objekt="Produktion Lindershalde")
+    match = m.match(supplier_name="CKW AG", objekt="Produktion Sonnenhalde")
     assert match.status == "matched"
     assert match.project["id"] == 2
 
@@ -83,7 +83,7 @@ def test_unrelated_supplier_does_not_fall_back_to_other_evus_projects():
     fallback across the full Stromproduktion set."""
     m = StromproduktionProjectMatcher(PROJECTS)
     match = m.match(supplier_name="Irgendein Unbekannter EVU AG",
-                    objekt="Produktion PVA HEIV Meierhofweg 10")
+                    objekt="Produktion PVA XYZ Musterhofweg 10")
     assert match.status == "no_match"
     assert match.project is None
 
@@ -96,17 +96,17 @@ def test_supplier_matched_but_no_token_overlap_is_no_match():
 
 def test_ambiguous_tie_among_same_customers_projects():
     projects = [
-        {"id": 1, "name": "Blumenrain 1 Contracting/Einspeisung",
+        {"id": 1, "name": "Rosenweg 1 Contracting/Einspeisung",
          "tags": ["Stromproduktion"],
          "customer": {"id": 1, "name": "CKW AG"}},
-        {"id": 2, "name": "Blumenrain 3 Contracting/Einspeisung",
+        {"id": 2, "name": "Rosenweg 3 Contracting/Einspeisung",
          "tags": ["Stromproduktion"],
          "customer": {"id": 1, "name": "CKW AG"}},
     ]
     m = StromproduktionProjectMatcher(projects)
-    # "Blumenrain" alone overlaps both equally — no house number to break
+    # "Rosenweg" alone overlaps both equally — no house number to break
     # the tie.
-    match = m.match(supplier_name="CKW AG", objekt="Produktion Blumenrain")
+    match = m.match(supplier_name="CKW AG", objekt="Produktion Rosenweg")
     assert match.status == "ambiguous"
     assert match.project is None
     assert match.candidate_count == 2
@@ -125,7 +125,7 @@ def test_blank_supplier_name_is_no_match_not_empty():
     that's a genuine no_match (nothing to link the credit to any project),
     distinct from a blank Objekt (nothing to disambiguate on)."""
     m = StromproduktionProjectMatcher(PROJECTS)
-    match = m.match(supplier_name=None, objekt="Produktion Meierhofweg 10")
+    match = m.match(supplier_name=None, objekt="Produktion Musterhofweg 10")
     assert match.status == "no_match"
 
 
@@ -137,7 +137,7 @@ def test_kommission_pin_matches_regardless_of_supplier():
     customer, mirroring SmartmeProjectMatcher's tier-0 precedence."""
     m = StromproduktionProjectMatcher(PROJECTS)
     match = m.match(supplier_name="Completely Unrelated AG",
-                    objekt="#Hauptstrasse33_Leimbach")
+                    objekt="#Hauptstrasse33_Beispielwil")
     assert match.status == "matched"
     assert match.project["id"] == 4
     assert match.tier == "kommission"

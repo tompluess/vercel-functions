@@ -1,9 +1,9 @@
 """SmartmeProjectMatcher — map a smart-me "Objekt" to one energy project.
 
 smart-me Energiekostenabrechnungen carry an `Objekt` line like
-`"Gesamtverbrauch (Hauptstrasse 33 Leimbach)"` or
-`"EFH Dogelzwil 2 (vZEV Krugel1_Oberkirch)"`; the matching Moco project
-is named after the site address, e.g. `"Hauptstrasse 33, Leimbach,
+`"Gesamtverbrauch (Hauptstrasse 33 Beispielwil)"` or
+`"EFH Lindenhof 2 (vZEV Mattenhof1_Musterdorf)"`; the matching Moco project
+is named after the site address, e.g. `"Hauptstrasse 33, Beispielwil,
 Solarstrom Eigenverbrauch"`. Only projects labeled `ZEV` or
 `Eigenverbrauch` participate — those are the energy-billing projects the
 resulting expense may land on.
@@ -15,31 +15,31 @@ Two tiers:
    `Kommission` custom property (the same field the purchase flow's
    `MocoProjectResolver` uses). A project matches when its normalized
    Kommission **equals** one of the Objekt's segments — the full string,
-   the part before the parentheses ("EFH Dogelzwil 2"), or a
-   parenthesized group's content ("Hauptstrasse 33 Leimbach"). Equality,
+   the part before the parentheses ("EFH Lindenhof 2"), or a
+   parenthesized group's content ("Hauptstrasse 33 Beispielwil"). Equality,
    not substring: the parenthesized part names the ZEV *community*
-   (e.g. "vZEV Krugel1_Oberkirch"), and the community project's own
-   Kommission (`#Krugel1_Oberkirch`) is a substring of it — containment
+   (e.g. "vZEV Mattenhof1_Musterdorf"), and the community project's own
+   Kommission (`#Mattenhof1_Musterdorf`) is a substring of it — containment
    would route every consumer bill in that ZEV to the community project.
    A unique tier-1 hit wins outright; multiple hits → ambiguous.
 
 2. **Best-token-overlap score** over the project *names*, for projects
    the operator hasn't pinned. Not `MocoProjectResolver`'s
    any-shared-token tier: several ZEV projects share their village token
-   ("… Oberkirch"), so "any shared token" would report every one of them
+   ("… Musterdorf"), so "any shared token" would report every one of them
    as ambiguous. Scoring by the *number* of shared tokens lets the
    street / house-number tokens break the tie:
 
-       Objekt  "Gesamtverbrauch (Hauptstrasse 33 Leimbach)"
-               → {gesamtverbrauch, hauptstrasse, 33, leimbach}
-       Project "Hauptstrasse 33, Leimbach, Solarstrom Eigenverbrauch"
+       Objekt  "Gesamtverbrauch (Hauptstrasse 33 Beispielwil)"
+               → {gesamtverbrauch, hauptstrasse, 33, beispielwil}
+       Project "Hauptstrasse 33, Beispielwil, Solarstrom Eigenverbrauch"
                → score 3 — unique max → matched.
 
    `MIN_TOKEN_LEN = 1` (unlike the resolver's 6) because single-digit
    house numbers ("1", "2", "33") are exactly what distinguishes
    neighbouring installations. Generic tokens can still tie two
-   projects (seen live: "EFH Dogelzwil 2 (vZEV Krugel1_Oberkirch)"
-   scored 3 on both "Dogelzwil 2" and "EFH Krugel 2") — that's the
+   projects (seen live: "EFH Lindenhof 2 (vZEV Mattenhof1_Musterdorf)"
+   scored 3 on both "Lindenhof 2" and "EFH Mattenhof 2") — that's the
    case tier 1 exists for; the Telegram alert tells the operator which
    Kommission field to fill.
 
@@ -96,8 +96,8 @@ class SmartmeProjectMatch:
     tier: str | None = None
 
 
-# Parenthesized groups in a smart-me Objekt — "(vZEV Krugel1_Oberkirch)"
-# names the ZEV community, "(Hauptstrasse 33 Leimbach)" the site address.
+# Parenthesized groups in a smart-me Objekt — "(vZEV Mattenhof1_Musterdorf)"
+# names the ZEV community, "(Hauptstrasse 33 Beispielwil)" the site address.
 _PAREN_GROUP_RE = re.compile(r"\(([^)]*)\)")
 
 KOMMISSION_FIELD = "Kommission"

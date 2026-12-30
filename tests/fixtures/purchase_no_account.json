@@ -13,7 +13,7 @@
   "gross_total": 21.62,
   "currency": "CHF",
   "company": {"id": 762314141, "name": "Misc Vendor"},
-  "user": {"id": 933719334, "firstname": "Tom"},
+  "user": {"id": 100000001, "firstname": "Max"},
   "items": [
     {
       "id": 3019595,

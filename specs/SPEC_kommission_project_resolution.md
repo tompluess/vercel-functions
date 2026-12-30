@@ -58,8 +58,8 @@ operator observability on top of existing OCR output.
    `Kommission` custom-property value **fall back to `project.name`** as
    the index key (operators don't always fill in Kommission); projects
    with neither are skipped. This aggressive normalization is needed to
-   bridge supplier-bill rendering (e.g. `PVA Haldenweg 12_Jegensdorf`)
-   with the cleaner Moco-side key (`#Haldenweg12_Jegensdorf`) — both
+   bridge supplier-bill rendering (e.g. `PVA Birkenweg 12_Testikon`)
+   with the cleaner Moco-side key (`#Birkenweg12_Testikon`) — both
    collapse to the same alnum core.
 3. **Lookup** the OCR'd `commission` against the index:
    - normalize the OCR'd value the same way;
@@ -73,8 +73,8 @@ operator observability on top of existing OCR output.
      any token with the OCR'd value. A single distinct project →
      matched (`tier="token-overlap"`), multiple → ambiguous. Catches
      noisy cases like a long project name plus a long OCR string that
-     share only an address fragment (`Stroppelstrasse19`,
-     `Untersiggenthal`);
+     share only an address fragment (`Ahornstrasse19`,
+     `Obertestikon`);
    - **ambiguous** (more than one project matches at the same tier): no
      project is selected, the table cell shows `<raw> ✗ ambiguous (N)`;
    - **no match**: raw value only, no ✓.

@@ -14,10 +14,10 @@ from tests.conftest import load_fixture
 
 
 SENDER = {
-    "name": "PVcontracting AG", "iban": "CH8580808003633835369",
-    "bank_name": "Raiffeisen", "bc_no": "80808",
-    "street": "Schachenstrasse", "house_no": "15C",
-    "postcode": "6010", "city": "Kriens", "country_code": "CH",
+    "name": "Muster AG", "iban": "CH2209999000555666777",
+    "bank_name": "Musterbank", "bc_no": "09999",
+    "street": "Musterstrasse", "house_no": "1",
+    "postcode": "8000", "city": "Zürich", "country_code": "CH",
     "bank_account_id": 2,
 }
 
@@ -306,28 +306,28 @@ def test_creates_bill_with_iban_payment_block(service, bexio, source):
     create_call = next(c for c in bexio.calls if c[0] == "create_bill")
     payload = create_call[1]
     assert payload["supplier_id"] == 5001
-    assert payload["vendor_ref"] == "CH240067780"
+    assert payload["vendor_ref"] == "CH240012345"
     assert payload["bill_date"] == "2024-12-09"
     assert payload["due_date"] == "2024-12-30"
-    assert payload["amount_man"] == 67.43
-    assert payload["amount_calc"] == 67.43
+    assert payload["amount_man"] == 64.86
+    assert payload["amount_calc"] == 64.86
     assert payload["manual_amount"] is False
     assert payload["currency_code"] == "CHF"
     assert payload["line_items"] == [{
         "position": 0,
         "title": "Visitenkarten und Flyer",
-        "amount": 67.43,
+        "amount": 64.86,
         "booking_account_id": 7700,
         "tax_id": 42,
     }]
     # IBAN + reference -> QR payment
     assert payload["payment"]["type"] == "QR"
-    assert payload["payment"]["iban"] == "CH7708836121049112006"
-    assert payload["payment"]["reference_no"] == "CH240067780"
+    assert payload["payment"]["iban"] == "CH6609999000987654321"
+    assert payload["payment"]["reference_no"] == "CH240012345"
     assert payload["payment"]["bank_account_id"] == 2  # BANK_ACCOUNT_ID
     # Attachment uploaded
     upload_call = next(c for c in bexio.calls if c[0] == "upload_file")
-    assert upload_call[1] == "2024-12-09 FLYERALARM - RatePAY GmbH CH240067780.pdf"
+    assert upload_call[1] == "2024-12-09 FLYERALARM - RatePAY GmbH CH240012345.pdf"
     assert payload["attachment_ids"] == ["file-uuid-1"]
     # Two comments posted back to Moco: the creation comment, and the
     # "booked + Zahlungsausgang" comment after the book+pay step.
@@ -352,7 +352,7 @@ def test_create_without_iban_uses_manual_payment_and_user_bank(
     """No IBAN -> payment.type MANUAL and bank_account_id resolved from
     BEXIO_MANUAL_BANK_MAP env var by the user's first name."""
     monkeypatch.setenv("BEXIO_MANUAL_BANK_MAP",
-                       '{"default": 3, "Tom": 9, "Other": 7}')
+                       '{"default": 3, "Max": 9, "Other": 7}')
     bexio.contacts_by_name["Restaurant Beispiel"] = [{"id": 5060}]
     bexio.accounts_by_no["6500"] = [{"id": 7800, "tax_id": 33}]
     body = load_fixture("purchase_no_iban.json")
@@ -365,7 +365,7 @@ def test_create_without_iban_uses_manual_payment_and_user_bank(
     assert result == {"action": "created", "bill_id": 9001, "contact_id": 5060}
     payload = next(c for c in bexio.calls if c[0] == "create_bill")[1]
     assert payload["payment"]["type"] == "MANUAL"
-    # Tom is mapped to 9 in BEXIO_MANUAL_BANK_MAP.
+    # Max is mapped to 9 in BEXIO_MANUAL_BANK_MAP.
     assert payload["payment"]["bank_account_id"] == 9
     # No IBAN means no QR-bill information and no file_url => empty attachments.
     assert "qr_bill_information" not in payload
@@ -476,14 +476,14 @@ def test_account_fallback_when_lookup_misses(service, bexio):
     assert bill_payload["line_items"][0]["booking_account_id"] is None
 
 
-def test_real_digitec_payload_handles_list_file_upload_response(
+def test_qr_payload_handles_list_file_upload_response(
     service, bexio, source
 ):
     """Regression: Bexio's POST /3.0/files returns a LIST of file records
     (one per uploaded file), not a single object — so `uploaded.get("uuid")`
     raised `AttributeError: 'list' object has no attribute 'get'` in prod for
-    this real Moco payload (E260107 / Digitec Galaxus, IBAN + file_url +
-    booking account 6500). The service must accept both shapes."""
+    this Moco payload shape (IBAN + QR-reference + file_url + booking
+    account 6500). The service must accept both shapes."""
     bexio.contacts_by_name["Digitec Galaxus"] = [
         {"id": 5200, "street_name": "Pfingstweidstrasse",
          "house_number": "60b", "postcode": "8005", "city": "Zürich"}
@@ -492,11 +492,11 @@ def test_real_digitec_payload_handles_list_file_upload_response(
     # The real Bexio /3.0/files response is a list, not a dict.
     bexio.next_upload = [{
         "id": 201, "uuid": "actual-bexio-uuid",
-        "name": "2026-05-27 Digitec Galaxus 80572997",
+        "name": "2026-05-27 Digitec Galaxus 80123456",
         "mime_type": "application/pdf",
     }]
 
-    body = load_fixture("purchase_digitec_real.json")
+    body = load_fixture("purchase_qr_payment.json")
     result = service.sync(body)
 
     assert result == {"action": "created", "bill_id": 9001,
@@ -504,11 +504,11 @@ def test_real_digitec_payload_handles_list_file_upload_response(
     # The list's first uuid must end up on the bill's attachment_ids.
     bill_payload = next(c for c in bexio.calls if c[0] == "create_bill")[1]
     assert bill_payload["attachment_ids"] == ["actual-bexio-uuid"]
-    # Sanity-check: IBAN + reference -> QR payment with the real reference.
+    # Sanity-check: IBAN + reference -> QR payment with the full reference.
     assert bill_payload["payment"]["type"] == "QR"
     assert bill_payload["payment"]["reference_no"] == \
-        "940000201026332300805729978"
-    assert bill_payload["vendor_ref"] == "80572997"
+        "990000000000000000801234565"
+    assert bill_payload["vendor_ref"] == "80123456"
 
 
 def test_moco_comment_failure_does_not_fail_sync(service, bexio, source):
@@ -612,17 +612,17 @@ def test_book_and_pay_payload_for_qr_bill(service, bexio):
     p = pay_call[1]
     assert p["bill_id"] == "9001"
     assert p["payment_type"] == "QR"
-    assert p["amount"] == 67.43
+    assert p["amount"] == 64.86
     assert p["currency_code"] == "CHF"
     assert p["execution_date"] == "2024-12-30"
-    assert p["receiver_iban"] == "CH7708836121049112006"
+    assert p["receiver_iban"] == "CH6609999000987654321"
     assert p["receiver_name"] == "FLYERALARM - RatePAY GmbH"
     assert p["receiver_street"] == "Kasernenstrasse"
     assert p["receiver_house_no"] == "1"
     assert p["receiver_postcode"] == "8004"
     assert p["receiver_city"] == "Zürich"
-    assert p["reference_no"] == "CH240067780"
-    assert p["booking_text"] == "CH240067780"
+    assert p["reference_no"] == "CH240012345"
+    assert p["booking_text"] == "CH240012345"
     assert "message" not in p
     assert "fee_type" not in p  # QR -> no NO_FEE override
     # Sender block populated from the env var.
@@ -693,7 +693,7 @@ def test_book_and_pay_normalizes_iban_with_spaces(service, bexio):
     body = {
         "id": 42, "date": "2024-12-01", "due_date": "2024-12-20",
         "title": "T", "gross_total": 100,
-        "iban": " ch77  0883 6121 0491 1200 6 ",
+        "iban": " ch66  0999 9000 9876 5432 1 ",
         "receipt_identifier": "INV-1",
         "company": {"name": "Vendor"},
         "items": [{"title": "x", "gross_total": 100,
@@ -703,10 +703,10 @@ def test_book_and_pay_normalizes_iban_with_spaces(service, bexio):
     service.sync(body)
 
     bill_payload = next(c for c in bexio.calls if c[0] == "create_bill")[1]
-    assert bill_payload["payment"]["iban"] == "CH7708836121049112006"
+    assert bill_payload["payment"]["iban"] == "CH6609999000987654321"
     p = next(c for c in bexio.calls
              if c[0] == "create_outgoing_payment")[1]
-    assert p["receiver_iban"] == "CH7708836121049112006"
+    assert p["receiver_iban"] == "CH6609999000987654321"
 
 
 def test_book_failure_notifies_telegram_and_keeps_sync_ok(
@@ -800,7 +800,7 @@ def test_qr_payment_remark_is_the_purchase_title(service, bexio):
 
     payload = next(c[1] for c in bexio.calls if c[0] == "create_bill")
     assert payload["payment"]["type"] == "QR"
-    assert payload["payment"]["note"] == "Visitenkarten und Flyer CH240067780"
+    assert payload["payment"]["note"] == "Visitenkarten und Flyer CH240012345"
 
 
 def test_manual_payment_remark_is_the_purchase_title(service, bexio):
@@ -838,9 +838,9 @@ def test_remark_fallback_drops_empty_parts():
 
 def test_remark_fallback_drops_whitespace_only_parts():
     from api.bexio_expense_sync_service import _payment_note
-    assert _payment_note({"company": {"name": "Ligu Lehm"},
+    assert _payment_note({"company": {"name": "Restaurant Muster"},
                           "receipt_identifier": "  ",
-                          "info": ""}) == "Ligu Lehm"
+                          "info": ""}) == "Restaurant Muster"
 
 
 def test_remark_is_truncated_to_the_bexio_budget():
@@ -865,7 +865,7 @@ def test_remark_falls_back_to_a_dash_when_there_is_nothing_to_say():
 # The OCR flow read a Hornbach Kassenbon's till-slip transaction line as
 # the invoice number, giving a 40-char `receipt_identifier`.
 
-LONG_RECEIPT_ID = "0750 19.08.2026 16:07 0011 000171 004642"  # 40 chars
+LONG_RECEIPT_ID = "0001 01.01.2026 12:00 0001 000123 004567"  # 40 chars
 
 
 def _hornbach_body(**overrides) -> dict:
@@ -875,7 +875,7 @@ def _hornbach_body(**overrides) -> dict:
         "title": "Hornbach Kassenbon: Sopec Markierungssp (Baumarkt)",
         "receipt_identifier": LONG_RECEIPT_ID,
         "company": {"name": "HORNBACH Baumarkt (Schweiz) AG"},
-        "user": {"firstname": "Romain"},
+        "user": {"firstname": "Anna"},
     }
     body.update(overrides)
     return body
@@ -898,7 +898,7 @@ def test_bill_payment_caps_message_at_35():
 def test_outgoing_payment_caps_booking_text_at_35():
     from api.bexio_expense_sync_service import _build_outgoing_payment_payload
     payload = _build_outgoing_payment_payload(
-        _hornbach_body(iban="CH7708836121049112006"), {}, {}, 9001)
+        _hornbach_body(iban="CH6609999000987654321"), {}, {}, 9001)
     assert len(payload["booking_text"]) == 35
 
 
@@ -934,9 +934,9 @@ def test_qr_reference_is_never_truncated():
     """A 27-digit QR reference fits under the cap, and a truncated payment
     reference is a wrong payment — `reference_no` must stay untouched."""
     from api.bexio_expense_sync_service import _build_outgoing_payment_payload
-    qr_ref = "940000201026332300805729978"
+    qr_ref = "990000000000000000801234565"
     payload = _build_outgoing_payment_payload(
-        _hornbach_body(iban="CH7030000001857721765", reference=qr_ref),
+        _hornbach_body(iban="CH7231999000111222333", reference=qr_ref),
         {}, {}, 9001)
     assert payload["reference_no"] == qr_ref
 
@@ -949,13 +949,13 @@ def test_qr_reference_is_never_truncated():
 # but not the only one — so every free-text field we send is normalised
 # here rather than relying on the prompt alone.
 
-EM_DASH_TITLE = "Mittagessen 20.8. — Ligu Lehm, Bern"
+EM_DASH_TITLE = "Mittagessen 20.8. — Restaurant Muster, Bern"
 
 
 def test_payment_note_normalises_the_em_dash():
     from api.bexio_expense_sync_service import _build_payment
     note = _build_payment({"title": EM_DASH_TITLE}, {}, iban="")["note"]
-    assert note == "Mittagessen 20.8. - Ligu Lehm, Bern"
+    assert note == "Mittagessen 20.8. - Restaurant Muster, Bern"
     assert "—" not in note
 
 
@@ -970,9 +970,9 @@ def test_bill_and_line_titles_normalise_the_em_dash(service, bexio):
     service.sync(body)
 
     payload = next(c[1] for c in bexio.calls if c[0] == "create_bill")
-    assert payload["title"] == "Mittagessen 20.8. - Ligu Lehm, Bern"
+    assert payload["title"] == "Mittagessen 20.8. - Restaurant Muster, Bern"
     assert payload["line_items"][0]["title"] == \
-        "Mittagessen 20.8. - Ligu Lehm, Bern"
+        "Mittagessen 20.8. - Restaurant Muster, Bern"
 
 
 @pytest.mark.parametrize("dash", ["—", "–", "‒",
@@ -986,8 +986,8 @@ def test_every_unicode_dash_becomes_a_hyphen(dash):
 
 def test_plain_hyphens_are_left_alone():
     from api.bexio_expense_sync_service import _bexio_text
-    assert _bexio_text("Aircondition - Rechnung 80572997", 80) == \
-        "Aircondition - Rechnung 80572997"
+    assert _bexio_text("Aircondition - Rechnung 80123456", 80) == \
+        "Aircondition - Rechnung 80123456"
 
 
 def test_normalisation_collapses_leftover_whitespace():
@@ -1009,7 +1009,7 @@ def _exempt_purchase(**item) -> dict:
     """The IBAN fixture as a 0% purchase; `item` overrides first-item fields."""
     body = load_fixture("purchase_with_iban.json")
     body["items"][0].update({
-        "tax": 0.0, "tax_total": 0.0, "net_total": 67.43,
+        "tax": 0.0, "tax_total": 0.0, "net_total": 64.86,
         "vat": {"id": 110532, "tax": 0.0, "reverse_charge": False,
                 "intra_eu": False},
         **item,

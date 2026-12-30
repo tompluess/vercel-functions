@@ -15,7 +15,7 @@
   "currency": "CHF",
   "file_url": null,
   "company": {"id": 762314140, "name": "Restaurant Beispiel"},
-  "user": {"id": 933719334, "firstname": "Tom", "lastname": "Plüss"},
+  "user": {"id": 100000001, "firstname": "Max", "lastname": "Müller"},
   "items": [
     {
       "id": 3019593,

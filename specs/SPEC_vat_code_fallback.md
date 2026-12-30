@@ -12,11 +12,11 @@ a Telegram alert and has to type the whole receipt in by hand.
 
 That is not a rare corner. Observed live on skyr draft
 [3216692](https://skyr.mocoapp.com/purchases/drafts/3216692) — a CHF 15.00
-lunch receipt from "Ligu Lehm", paid at the terminal:
+lunch receipt from "Restaurant Muster", paid at the terminal:
 
 - the slip prints no VAT line at all (Swiss receipts below CHF 400 need
   none), so OCR returns `vat_rate: null`;
-- "Ligu Lehm" has no company record in Moco, so there is no supplier
+- "Restaurant Muster" has no company record in Moco, so there is no supplier
   default;
 - **neither** live Moco account (solar, skyr) flags any code as the
   account-wide default, so tier 3 can never fire either.

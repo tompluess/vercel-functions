@@ -27,11 +27,11 @@ from api.supplier_invoice_ocr_service import SupplierInvoiceOcrService
 
 PDF_BYTES = b"%PDF-1.4 energy-credit-note-test"
 
-# Mirrors the real draft 3143995 (CKW AG statement for Meierhofweg 10) —
+# Mirrors the shape of draft 3143995 (a CKW AG statement), values invented —
 # see specs/SPEC_energy_credit_note.md.
 DRAFT_BODY = {
     "id": 3143995,
-    "title": "260731 CKW Meierhofweg10 Rechnung  600 949 594.pdf",
+    "title": "260731 CKW Musterhofweg10 Rechnung  600 123 456.pdf",
     "file_url": "https://data.mocoapp.com/objects/fake.pdf?sig=abc",
 }
 
@@ -41,12 +41,12 @@ DRAFT_BODY = {
 COMPANY = {"id": 762378104, "name": "CKW AG (Lieferant)", "tags": [EVU_TAG]}
 
 PROJECTS = [
-    {"id": 947264448, "name": "Meierhofweg10_Emmen Contracting/Einspeisung",
+    {"id": 947264448, "name": "Musterhofweg10_Musterwil Contracting/Einspeisung",
      "tags": ["Contracting", "Stromproduktion"],
      "customer": {"id": 762378092, "name": "CKW AG"},
      "billing_address": "CKW AG\nTäschmattstrasse 4\n6015 Luzern\nSchweiz",
      "custom_properties": {"Kommission": None}},
-    {"id": 947264459, "name": "Lindershalde_Rengg Contracting/Einspeisung",
+    {"id": 947264459, "name": "Sonnenhalde_Beispielberg Contracting/Einspeisung",
      "tags": ["Contracting", "Stromproduktion"],
      "customer": {"id": 762378092, "name": "CKW AG"},
      "billing_address": "CKW AG\nTäschmattstrasse 4\n6015 Luzern\nSchweiz",
@@ -55,18 +55,18 @@ PROJECTS = [
 
 
 def make_credit(**overrides) -> EnergyCreditNoteData:
-    # Mirrors real draft 3143995's top-level gross Gutschriftsbetrag (inkl.
-    # MWST) — the derived net amount is 3785.65 / 1.081 = 3501.99 (see
+    # Stands for draft 3143995's top-level gross Gutschriftsbetrag (inkl.
+    # MWST) — the derived net amount is 3456.78 / 1.081 = 3197.76 (see
     # specs/SPEC_energy_credit_note.md, decision D6).
     base = dict(
-        objekt="Produktion PVA HEIV Meierhofweg 10",
-        objekt_top_level="Eigenbedarf PVA HEIV Meierhofweg 10",
-        gross_amount=3785.65,
+        objekt="Produktion PVA XYZ Musterhofweg 10",
+        objekt_top_level="Eigenbedarf PVA XYZ Musterhofweg 10",
+        gross_amount=3456.78,
         vat_rate=0.081,
         period_from="2026-04-01",
         period_to="2026-06-30",
         invoice_date="2026-07-31",
-        invoice_number="600949594",
+        invoice_number="600123456",
         confidence=0.93,
     )
     base.update(overrides)
@@ -79,8 +79,8 @@ def make_invoice(**overrides) -> InvoiceData:
         supplier_address=None,
         invoice_date="2026-07-31",
         due_date=None,
-        invoice_number="600949594",
-        total_amount=3785.65,
+        invoice_number="600123456",
+        total_amount=3456.78,
         net_amount=None,
         vat_amount=None,
         vat_rate=None,
@@ -304,17 +304,17 @@ def test_happy_path_creates_expense_and_invoice():
     assert result["energy_credit_note"] is True
     assert result["expense_id"] == 5187500
     assert result["project_id"] == 947264448
-    assert result["project_name"] == "Meierhofweg10_Emmen Contracting/Einspeisung"
+    assert result["project_name"] == "Musterhofweg10_Musterwil Contracting/Einspeisung"
     assert result["leistungszeitraum"] == "2026/Q2"
-    assert result["gross_amount"] == 3785.65
-    assert result["net_amount"] == 3501.99
+    assert result["gross_amount"] == 3456.78
+    assert result["net_amount"] == 3197.76
 
     project_id, expense_payload = moco.expenses[0]
     assert project_id == 947264448
     assert expense_payload["title"] == "Stromproduktion 2026/Q2"
     assert expense_payload["quantity"] == 1
     assert expense_payload["unit"] == "x"
-    assert expense_payload["unit_price"] == 3501.99
+    assert expense_payload["unit_price"] == 3197.76
     assert expense_payload["unit_cost"] == 0
     assert expense_payload["billable"] is True
     assert expense_payload["budget_relevant"] is False
@@ -329,7 +329,7 @@ def test_happy_path_creates_expense_and_invoice():
     assert invoice_payload["recipient_address"] == (
         "CKW AG\nTäschmattstrasse 4\n6015 Luzern\nSchweiz")
     assert invoice_payload["title"] == (
-        "Stromproduktion 2026/Q2 – Meierhofweg10_Emmen Contracting/Einspeisung")
+        "Stromproduktion 2026/Q2 – Musterhofweg10_Musterwil Contracting/Einspeisung")
     assert invoice_payload["currency"] == "CHF"
     assert invoice_payload["tags"] == ["Stromproduktion"]
     assert invoice_payload["vat_code_id"] == 107816
@@ -338,7 +338,7 @@ def test_happy_path_creates_expense_and_invoice():
     assert item["title"] == "Stromproduktion 2026/Q2 (04 – 06/2026)"
     assert item["quantity"] == 1
     assert item["unit"] == "x"
-    assert item["unit_price"] == 3501.99
+    assert item["unit_price"] == 3197.76
     assert item["expense_ids"] == [5187500]
     # Rechnungsdatum = the source EVU document's own invoice date (the
     # customer's Beleg), not today — operator explicitly wants the Moco
@@ -386,23 +386,23 @@ def test_low_confidence_success_flags_review_in_telegram():
 # --- objekt fallback (top-level summary) ----------------------------------
 
 def test_objekt_fallback_matches_when_primary_objekt_is_generic():
-    """Real-world regression (draft 3143993, CKW vZEV Krugel 1 Oberkirch):
+    """Real-world regression (draft 3143993, CKW vZEV Mattenhof 1 Musterdorf):
     the production-section Objekt can be a generic label with no site
     identifier ("vZEV Überschuss") — when that misses (`no_match`), the
     top-level summary Objekt is tried as a fallback and used if it hits."""
     tg = FakeTelegram()
     ocr = FakeOcr(result=make_credit(
         objekt="vZEV Überschuss",
-        objekt_top_level="Eigenbedarf PVA HEIV Meierhofweg 10"))
+        objekt_top_level="Eigenbedarf PVA XYZ Musterhofweg 10"))
     s = build_service(ocr=ocr, telegram=tg)
 
     result = s.process(pdf_bytes=PDF_BYTES, invoice=make_invoice(),
                        company=COMPANY, draft_id=3143993, body=DRAFT_BODY)
 
     assert result["project_id"] == 947264448
-    assert result["objekt_matched"] == "Eigenbedarf PVA HEIV Meierhofweg 10"
+    assert result["objekt_matched"] == "Eigenbedarf PVA XYZ Musterhofweg 10"
     assert "Top-Level-Fallback" in tg.messages[0]
-    assert "Eigenbedarf PVA HEIV Meierhofweg 10" in tg.messages[0]
+    assert "Eigenbedarf PVA XYZ Musterhofweg 10" in tg.messages[0]
 
 
 def test_objekt_fallback_not_used_when_primary_matches():
@@ -416,7 +416,7 @@ def test_objekt_fallback_not_used_when_primary_matches():
     result = s.process(pdf_bytes=PDF_BYTES, invoice=make_invoice(),
                        company=COMPANY, draft_id=3143995, body=DRAFT_BODY)
 
-    assert result["objekt_matched"] == "Produktion PVA HEIV Meierhofweg 10"
+    assert result["objekt_matched"] == "Produktion PVA XYZ Musterhofweg 10"
     assert "Top-Level-Fallback" not in tg.messages[0]
 
 
@@ -426,16 +426,16 @@ def test_objekt_fallback_not_retried_when_primary_ambiguous():
     proving the retry genuinely doesn't happen (not just that this
     particular fallback also fails)."""
     projects = [
-        {"id": 1, "name": "Blumenrain 1 Contracting/Einspeisung",
+        {"id": 1, "name": "Rosenweg 1 Contracting/Einspeisung",
          "tags": ["Stromproduktion"], "customer": {"id": 1, "name": "CKW AG"}},
-        {"id": 2, "name": "Blumenrain 3 Contracting/Einspeisung",
+        {"id": 2, "name": "Rosenweg 3 Contracting/Einspeisung",
          "tags": ["Stromproduktion"], "customer": {"id": 1, "name": "CKW AG"}},
     ]
     ocr = FakeOcr(result=make_credit(
-        objekt="Produktion Blumenrain",
+        objekt="Produktion Rosenweg",
         # Would uniquely match project id=1 (2 shared tokens vs project
         # id=2's 1) if it were ever tried — it must not be.
-        objekt_top_level="Produktion Blumenrain 1"))
+        objekt_top_level="Produktion Rosenweg 1"))
     s = build_service(ocr=ocr, projects=projects)
 
     result = s.process(pdf_bytes=PDF_BYTES, invoice=make_invoice(),
@@ -458,9 +458,9 @@ def test_objekt_fallback_skipped_when_top_level_objekt_missing():
 # --- net-amount derivation -----------------------------------------------------
 
 def test_derive_net_amount_matches_worked_example():
-    """The exact draft-3143995 worked example from
-    specs/SPEC_energy_credit_note.md: 3785.65 / 1.081 = 3501.99."""
-    assert _derive_net_amount(3785.65, 0.081) == 3501.99
+    """The worked example from
+    specs/SPEC_energy_credit_note.md: 3456.78 / 1.081 = 3197.76."""
+    assert _derive_net_amount(3456.78, 0.081) == 3197.76
 
 
 def test_derive_net_amount_none_when_gross_missing():
@@ -468,7 +468,7 @@ def test_derive_net_amount_none_when_gross_missing():
 
 
 def test_derive_net_amount_none_when_vat_rate_missing():
-    assert _derive_net_amount(3785.65, None) is None
+    assert _derive_net_amount(3456.78, None) is None
 
 
 def test_derive_net_amount_rounds_to_two_decimals():
@@ -535,13 +535,13 @@ def test_unrelated_supplier_never_falls_back_to_other_evus_project():
 
 def test_ambiguous_project_reports_candidate_count():
     projects = [
-        {"id": 1, "name": "Blumenrain 1 Contracting/Einspeisung",
+        {"id": 1, "name": "Rosenweg 1 Contracting/Einspeisung",
          "tags": ["Stromproduktion"], "customer": {"id": 1, "name": "CKW AG"}},
-        {"id": 2, "name": "Blumenrain 3 Contracting/Einspeisung",
+        {"id": 2, "name": "Rosenweg 3 Contracting/Einspeisung",
          "tags": ["Stromproduktion"], "customer": {"id": 1, "name": "CKW AG"}},
     ]
     tg = FakeTelegram()
-    ocr = FakeOcr(result=make_credit(objekt="Produktion Blumenrain"))
+    ocr = FakeOcr(result=make_credit(objekt="Produktion Rosenweg"))
     s = build_service(ocr=ocr, projects=projects, telegram=tg)
     result = s.process(pdf_bytes=PDF_BYTES, invoice=make_invoice(),
                        company=COMPANY, draft_id=1, body=DRAFT_BODY)
@@ -858,7 +858,7 @@ def test_untagged_supplier_still_delegated_via_project_match_fallback():
 
 
 def test_no_supplier_company_at_all_still_delegated_via_project_match_fallback():
-    """Real-world regression (draft 3154913, BKW Energie AG, Häbern 118):
+    """Real-world regression (draft 3154913, BKW Energie AG, Bärenweg 118):
     unlike CKW/EGBB, BKW has only ONE Moco company record at all, and it's
     `type: "customer"` (correctly EVU-tagged) — there is no `type:
     "supplier"` "(Lieferant)" counterpart. `MocoSupplierMatcher`/
@@ -885,8 +885,8 @@ def test_no_supplier_company_at_all_still_delegated_via_project_match_fallback()
     ocr = DispatchFakeOcr(make_invoice(
         supplier_name="BKW Energie AG",
         is_credit_note=True,
-        total_amount=-304.3,
-        commission="Nr. 684868, Häbern 118, 3538 Röthenbach im Emmental"))
+        total_amount=-250.25,
+        commission="Nr. 123456, Bärenweg 118, 3999 Mühlebach im Mustertal"))
     ecn = FakeEnergyCreditNoteService(has_matching_project_result=True)
     s = SupplierInvoiceOcrService(
         moco=moco, purchase_client=purchases, ocr=ocr, subdomain="solar",
@@ -916,8 +916,8 @@ def test_evu_tagged_customer_alone_delegates_without_needing_project_or_supplier
     ocr = DispatchFakeOcr(make_invoice(
         supplier_name="BKW Energie AG",
         is_credit_note=True,
-        total_amount=-304.3,
-        commission="Nr. 684868, Häbern 118, 3538 Röthenbach im Emmental"))
+        total_amount=-250.25,
+        commission="Nr. 123456, Bärenweg 118, 3999 Mühlebach im Mustertal"))
     ecn = FakeEnergyCreditNoteService(is_evu_tagged_customer_result=True)
     s = SupplierInvoiceOcrService(
         moco=moco, purchase_client=purchases, ocr=ocr, subdomain="solar",
@@ -938,8 +938,8 @@ def test_bkw_credit_note_processed_correctly_once_project_exists():
     """Companion to the dispatch test above — proves the full expense +
     invoice pipeline correctly handles a real BKW document once a
     Stromproduktion project exists for it (the operator-side gap noted
-    above), using LIVE-EXTRACTED field values from draft 3154913 rather
-    than synthetic ones. This is a different EVU document format than
+    above), using the field shapes extracted live from draft 3154913
+    (values invented). This is a different EVU document format than
     every other real example this feature has been tested against: BKW
     has no "Objekt:" label at all (site identifier is a "Bezugsstelle:"
     field instead) and frames every line item as negative with a separate
@@ -947,24 +947,24 @@ def test_bkw_credit_note_processed_correctly_once_project_exists():
     convention as D5, confirmed live to generalize to a third EVU).
     `AnthropicOcrClient.extract_energy_credit_note` was confirmed live to
     correctly parse this format without any prompt changes:
-    gross_amount=304.30, vat_rate=0.081, objekt=objekt_top_level=
-    'Nr. 684868, Häbern 118, 3538 Röthenbach im Emmental,
+    gross_amount=250.25, vat_rate=0.081, objekt=objekt_top_level=
+    'Nr. 123456, Bärenweg 118, 3999 Mühlebach im Mustertal,
     Photovoltaikanlage' (BKW's Bezugsstelle, recognized as the site
     identifier), period 2026-05-07..2026-06-30."""
     bkw_project = {
         "id": 900000001,
-        "name": "Häbern 118, Röthenbach - BKW Einspeisung",
+        "name": "Bärenweg 118, Mühlebach - BKW Einspeisung",
         "tags": ["Contracting", "Stromproduktion"],
         "customer": {"id": 763576517, "name": "BKW Energie AG"},
         "billing_address": "BKW Energie AG\nViktoriaplatz 2\n3013 Bern\nSchweiz",
         "custom_properties": {"Kommission": None},
     }
     credit = EnergyCreditNoteData(
-        objekt="Nr. 684868, Häbern 118, 3538 Röthenbach im Emmental, "
+        objekt="Nr. 123456, Bärenweg 118, 3999 Mühlebach im Mustertal, "
               "Photovoltaikanlage",
-        objekt_top_level="Nr. 684868, Häbern 118, 3538 Röthenbach im "
-                         "Emmental, Photovoltaikanlage",
-        gross_amount=304.30,
+        objekt_top_level="Nr. 123456, Bärenweg 118, 3999 Mühlebach im "
+                         "Mustertal, Photovoltaikanlage",
+        gross_amount=250.25,
         vat_rate=0.081,
         period_from="2026-05-07",
         period_to="2026-06-30",
@@ -986,17 +986,17 @@ def test_bkw_credit_note_processed_correctly_once_project_exists():
         draft_id=3154913, body=DRAFT_BODY)
 
     assert result["project_id"] == 900000001
-    assert result["net_amount"] == 281.5  # 304.30 / 1.081, rounded to 2dp
+    assert result["net_amount"] == 231.5  # 250.25 / 1.081, rounded to 2dp
     assert result["leistungszeitraum"] == "2026/Q2"
 
     project_id, expense_payload = moco.expenses[0]
     assert project_id == 900000001
-    assert expense_payload["unit_price"] == 281.5
+    assert expense_payload["unit_price"] == 231.5
     assert expense_payload["service_period_from"] == "2026-05-07"
 
     invoice_payload = moco_invoices.invoices[0]
     assert invoice_payload["customer_id"] == 763576517
-    assert invoice_payload["items"][0]["unit_price"] == 281.5
+    assert invoice_payload["items"][0]["unit_price"] == 231.5
 
 
 def test_untagged_supplier_without_project_match_falls_through_to_purchase():
@@ -1087,16 +1087,17 @@ def test_non_energy_credit_note_falls_through_to_generic_purchase_path():
 
 
 def test_flipped_consumption_dominant_invoice_falls_through_to_purchase():
-    """Real-world regression (purchase 3734115, CKW vZEV Krugel 1
-    Oberkirch, period 2025/11-12): when the consumption/Rechnungsbetrag
-    (net CHF 1'696.74) exceeds the production Gutschrift (net CHF 39.17),
+    """Real-world regression (purchase 3734115, CKW vZEV Mattenhof 1
+    Musterdorf, period 2025/11-12): when the consumption/Rechnungsbetrag
+    (net CHF 1'500.00) exceeds the production Gutschrift (net CHF 40.00),
     CKW's own document flips from "Ihre Gutschrift" to "Ihre
     Stromrechnung" — a genuine payable, not PVcontracting's own outgoing
     revenue. Live-tested `AnthropicOcrClient.extract` against the real PDF
     and confirmed it correctly returns `is_credit_note=False` (not fooled
     by the word "Gutschrift" appearing in the invoice's own netting
-    breakdown) with `total_amount=1791.85`, `commission='vZEV Krugel 1
-    Oberkirch'` — the exact field values reproduced here.
+    breakdown) with `total_amount=1578.26`, `commission='vZEV Mattenhof 1
+    Musterdorf'` — the field shapes reproduced here (values
+    invented).
 
     Both `is_energy_credit_note()` and its EVU-tag/project-match OR
     fallback hard-require `invoice.is_credit_note == True` with no rescue
@@ -1113,8 +1114,8 @@ def test_flipped_consumption_dominant_invoice_falls_through_to_purchase():
     ocr = DispatchFakeOcr(make_invoice(
         supplier_name="CKW AG (Lieferant)",
         is_credit_note=False,
-        total_amount=1791.85,
-        commission="vZEV Krugel 1 Oberkirch"))
+        total_amount=1578.26,
+        commission="vZEV Mattenhof 1 Musterdorf"))
     ecn = FakeEnergyCreditNoteService(has_matching_project_result=True)
     s = SupplierInvoiceOcrService(
         moco=moco, purchase_client=purchases, ocr=ocr, subdomain="solar",

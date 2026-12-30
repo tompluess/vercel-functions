@@ -28,31 +28,34 @@ Today these get OCR'd like any other document and turned into a Moco
 `Purchase` — wrong: the production-credit portion is PVcontracting's own
 outgoing revenue, which the operator has been booking by hand every quarter
 as a project expense + a Moco invoice back to the EVU (7 such invoices exist
-per Stromproduktion project already, e.g. `R26036` / invoice id `7812757`
-on the `Meierhofweg10_Emmen Contracting/Einspeisung` project — see
+per Stromproduktion project already, e.g. `R26001` / invoice id `7812757`
+on the `Musterhofweg10_Musterwil Contracting/Einspeisung` project — see
 "Real example" below).
 
 ---
 
 ## Real example (verified against live Moco data)
 
-**Draft `3143995`**: a CKW AG PDF titled `260731 CKW Meierhofweg10 Rechnung
-600 949 594.pdf`. The PDF's 4 pages:
+The structure is from the live documents. Site names, document numbers and
+amounts are replaced with invented, arithmetically consistent values.
+
+**Draft `3143995`**: a CKW AG PDF titled `260731 CKW Musterhofweg10 Rechnung
+600 123 456.pdf`. The PDF's 4 pages:
 
 1. Summary: "Ihre Gutschrift" — **Gutschriftsbetrag (inkl. MWST) CHF
-   3'785.65** — the actual net amount CKW transfers to PVcontracting,
+   3'456.78** — the actual net amount CKW transfers to PVcontracting,
    already netting page 3 against page 4.
 2. Stromkennzeichnung (regulatory disclosure, irrelevant).
-3. **Consumption** section: Objekt "Eigenbedarf PVA HEIV Meierhofweg 10",
-   Abrechnungszeitraum 01.04.2026–30.06.2026, Rechnungsbetrag CHF 84.94
-   (incl. MWST), Nettobetrag CHF 78.58.
-4. **Production credit** section: Objekt "Produktion PVA HEIV Meierhofweg
-   10", same Abrechnungszeitraum, Vergütung 91'904 kWh @ 0.03896,
-   Nettobetrag CHF 3'580.58, MWST 8.1% CHF 290.03, Gutschriftsbetrag
-   incl. MWST CHF 3'870.61.
+3. **Consumption** section: Objekt "Eigenbedarf PVA XYZ Musterhofweg 10",
+   Abrechnungszeitraum 01.04.2026–30.06.2026, Rechnungsbetrag CHF 75.67
+   (incl. MWST), Nettobetrag CHF 70.00.
+4. **Production credit** section: Objekt "Produktion PVA XYZ Musterhofweg
+   10", same Abrechnungszeitraum, Vergütung 81'694 kWh @ 0.04,
+   Nettobetrag CHF 3'267.76, MWST 8.1% CHF 264.69, Gutschriftsbetrag
+   incl. MWST CHF 3'532.45.
 
 **Corrected assumption**: the bookable amount is derived from page 1's
-top-level **gross** figure (CHF 3'785.65, inkl. MWST) — the amount that
+top-level **gross** figure (CHF 3'456.78, inkl. MWST) — the amount that
 actually moves — not page 4's production-only Nettobetrag in isolation.
 Booking page 4 alone would overstate the credit by ignoring the offsetting
 consumption charge from page 3. The ex-VAT amount PVcontracting invoices
@@ -62,23 +65,23 @@ back to CKW is derived with:
 net_amount = gross_amount / (1 + vat_rate)
 ```
 
-For this draft: `3785.65 / 1.081 = 3501.99` (rounded to 2dp) — **not**
-`3580.58` (page 4's Nettobetrag, the previous/wrong assumption).
+For this draft: `3456.78 / 1.081 = 3197.76` (rounded to 2dp) — **not**
+`3267.76` (page 4's Nettobetrag, the previous/wrong assumption).
 
 The Objekt used for project matching still comes from the production
-section (page 4, "Produktion PVA HEIV Meierhofweg 10") as the PRIMARY
+section (page 4, "Produktion PVA XYZ Musterhofweg 10") as the PRIMARY
 source — but see the second real example below, where that primary source
 turned out to be insufficient on its own.
 
 **Draft `3143993`** (verified against live Moco data): a second CKW AG PDF
-from the same batch, `260731 CKW Krugel1 Rechnung 660 588 806.pdf`, for the
-`Krugel1_Oberkirch - Contracting/Einspeisung` vZEV community. Same 4-page
+from the same batch, `260731 CKW Mattenhof1 Rechnung 660 123 456.pdf`, for the
+`Mattenhof1_Musterdorf - Contracting/Einspeisung` vZEV community. Same 4-page
 shape, but the Objekt differs by section in a way draft `3143995` did not
 show:
 
-- **Top-level summary (page 1)**: `Objekt: vZEV Krugel 1 Oberkirch` — the
+- **Top-level summary (page 1)**: `Objekt: vZEV Mattenhof 1 Musterdorf` — the
   site name.
-- **Consumption section (page 3)**: `Objekt: vZEV Krugel 1 Oberkirch` —
+- **Consumption section (page 3)**: `Objekt: vZEV Mattenhof 1 Musterdorf` —
   same as the top level.
 - **Production/credit section (page 4)**: `Objekt: vZEV Überschuss`
   ("surplus") — a GENERIC label with no site identifier at all. Every
@@ -86,11 +89,11 @@ show:
 
 Matching on the production-section Objekt alone (`"vZEV Überschuss"`)
 finds zero token overlap against any Stromproduktion project name →
-`no_match`, even though the top-level Objekt (`"vZEV Krugel 1 Oberkirch"`)
-would uniquely match `Krugel1_Oberkirch - Contracting/Einspeisung` (shared
-tokens `krugel`/`1`/`oberkirch`). Notably, the top-level Objekt would
+`no_match`, even though the top-level Objekt (`"vZEV Mattenhof 1 Musterdorf"`)
+would uniquely match `Mattenhof1_Musterdorf - Contracting/Einspeisung` (shared
+tokens `mattenhof`/`1`/`musterdorf`). Notably, the top-level Objekt would
 *also* have matched draft `3143995` correctly (its top-level Objekt,
-`"Eigenbedarf PVA HEIV Meierhofweg 10"`, shares the same site tokens as
+`"Eigenbedarf PVA XYZ Musterhofweg 10"`, shares the same site tokens as
 the production section's) — so the top-level line is evidence-backed as a
 reliable *fallback* signal, without yet being trusted as sufficient
 evidence to replace the primary source outright (see **D7**).
@@ -98,28 +101,28 @@ evidence to replace the primary source outright (see **D7**).
 A Kommission pin is deliberately NOT the fix for this case: Tier 0 checks
 the Kommission field against *all* `Stromproduktion` projects regardless
 of supplier, so pinning the generic `"vZEV Überschuss"` string to
-`Krugel1_Oberkirch` would risk hijacking any *other* EVU's future
+`Mattenhof1_Musterdorf` would risk hijacking any *other* EVU's future
 statement that happens to print the same generic surplus wording.
 
-**Precedent invoice** (`GET /invoices/7812757`, `Meierhofweg10_Emmen
+**Precedent invoice** (`GET /invoices/7812757`, `Musterhofweg10_Musterwil
 Contracting/Einspeisung` project, quarter 2026/Q1):
 
 ```json
 {
   "customer_id": 762378092,
   "project_id": 947264448,
-  "title": "Stromproduktion 2026/Q1 – Meierhofweg10_Emmen Contracting/Einspeisung",
+  "title": "Stromproduktion 2026/Q1 – Musterhofweg10_Musterwil Contracting/Einspeisung",
   "date": "2026-05-18", "due_date": "2026-06-17",
   "service_period": "01 – 03/2026",
   "service_period_from": "2026-01-01", "service_period_to": "2026-03-31",
   "recipient_address": "CKW AG\nTäschmattstrasse 4\n6015 Luzern\nSchweiz",
-  "currency": "CHF", "net_total": 3301.0, "tax": 8.1,
+  "currency": "CHF", "net_total": 3100.0, "tax": 8.1,
   "vat": {"id": 107816, "tax": 8.1},
   "tags": ["Stromproduktion"],
   "items": [{
     "type": "item",
     "title": "Stromproduktion 2026/Q1 (01 – 03/2026)",
-    "quantity": 1.0, "unit": "x", "unit_price": 3301.0, "net_total": 3301.0,
+    "quantity": 1.0, "unit": "x", "unit_price": 3100.0, "net_total": 3100.0,
     "service_type": "expense", "expense_ids": [5187397]
   }]
 }
@@ -130,7 +133,7 @@ And the linked project expense (`GET /projects/947264448/expenses/5187397`):
 ```json
 {
   "date": "2026-05-18", "title": "Stromproduktion 2026/Q1",
-  "quantity": 1.0, "unit": "x", "unit_price": 3301.0, "unit_cost": 0.0,
+  "quantity": 1.0, "unit": "x", "unit_price": 3100.0, "unit_cost": 0.0,
   "budget_relevant": true, "billable": true, "billed": true,
   "invoice_id": 7812757,
   "service_period": "01 – 03/2026",
@@ -151,10 +154,10 @@ the tag `Lokaler Energieversorger (EVU)`. Project lookup must therefore go
 through **name matching**, never company-id equality.
 
 **Candidate projects** (tag `Stromproduktion` + customer name "CKW AG"):
-`Meierhofweg10_Emmen Contracting/Einspeisung`, `Lindershalde_Rengg
-Contracting/Einspeisung`, `Krugel1_Oberkirch - Contracting/Einspeisung` —
+`Musterhofweg10_Musterwil Contracting/Einspeisung`, `Sonnenhalde_Beispielberg
+Contracting/Einspeisung`, `Mattenhof1_Musterdorf - Contracting/Einspeisung` —
 disambiguated from the OCR'd Objekt by address token overlap (e.g.
-"Meierhofweg" + "10").
+"Musterhofweg" + "10").
 
 ---
 
@@ -351,7 +354,7 @@ route to) and doesn't require clean tag data on every supplier record.
 **D5 — `EnergyCreditNoteData.gross_amount` is always normalized to a
 positive magnitude.** Live-tested and found EGBB's statement format frames
 its *entire* invoice as negative (e.g. `"Elektrizität Rücklieferung
--908.25"`, gross `-840.20`) because the document reads from the payer's
+-800.50"`, gross `-750.10`) because the document reads from the payer's
 perspective (`"Der Betrag wird Ihnen ... ausbezahlt"` — a payout), unlike
 CKW's plain-positive convention. `gross_amount` always represents the
 amount owed TO PVcontracting, so `_to_energy_credit_note_data` applies
@@ -365,15 +368,15 @@ vat_rate)`.
 **D6 — bookable amount is the top-level gross total, VAT-divided down —
 not a subsection's own Nettobetrag.** Original design (see prior revision
 of "Real example" above) assumed only page 4's production-section
-Nettobetrag (CHF 3'580.58 for draft `3143995`) mattered, on the theory that
+Nettobetrag (CHF 3'267.76 for draft `3143995`) mattered, on the theory that
 the consumption section was a separate, irrelevant invoice. Corrected: the
 consumption invoice is not separate — it's netted against the production
 credit *by the EVU itself* into the single top-level "Ihre Gutschrift" /
-Gutschriftsbetrag figure (CHF 3'785.65, inkl. MWST), which is the actual
+Gutschriftsbetrag figure (CHF 3'456.78, inkl. MWST), which is the actual
 amount that moves. Booking page 4 alone would overstate the credit by
 ignoring the offsetting consumption charge. The ex-VAT bookable amount is
-now `gross_amount / (1 + vat_rate)` = `3785.65 / 1.081 = 3501.99` for the
-worked example — not `3580.58`. This changes §1 (OCR schema:
+now `gross_amount / (1 + vat_rate)` = `3456.78 / 1.081 = 3197.76` for the
+worked example — not `3267.76`. This changes §1 (OCR schema:
 `net_amount` → `gross_amount`), §5 (field mapping: `unit_price` /
 `expense_ids` item now use the derived `net_amount`), and §6 (failure
 gate now keys on missing `gross_amount`/`vat_rate` instead of
@@ -385,7 +388,7 @@ Live-tested against draft `3143993` (see "Real example" above) and found
 that some EVU statements (vZEV community surplus pages specifically) print
 a GENERIC production-section Objekt (`"vZEV Überschuss"`) with no site
 identifier, while the document's top-level summary Objekt
-(`"vZEV Krugel 1 Oberkirch"`) does carry one. The production section
+(`"vZEV Mattenhof 1 Musterdorf"`) does carry one. The production section
 remains the PRIMARY source (not replaced) because it correctly matched
 draft `3143995` and is the more semantically precise field per-document —
 this is a fallback for when it fails, not a wholesale swap. Only two real

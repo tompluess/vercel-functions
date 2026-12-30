@@ -1097,7 +1097,7 @@ def _user_id_from_draft(body: dict) -> int | None:
     """Extract the Moco user id from a draft purchase body.
 
     Webhook bodies carry the user as a nested object: `{"user": {"id":
-    933719334, "firstname": …}}` (same shape as Activity / Contact /
+    100000001, "firstname": …}}` (same shape as Activity / Contact /
     Invoice events — see fixtures). Returns None when absent or
     malformed, so callers can omit the `user_id` field rather than push
     a junk value into Moco.
@@ -1281,7 +1281,7 @@ def _apply_supplier_iban_fallback(invoice: InvoiceData,
     IBAN-less Moco purchase makes `BexioExpenseSyncService` take its
     MANUAL branch, which by design skips booking + the outgoing payment
     *silently*. Confirmed live on solar purchase 4645420 — the model
-    mangled a Zahlteil IBAN ending in a letter ("...7001T", exactly the
+    mangled a Zahlteil IBAN ending in a letter ("...5667T", exactly the
     alphanumeric-account case `_normalize_iban` documents), so a real
     QR-bill landed in Bexio as a manual payment with no Zahlungsausgang
     and no alert.
@@ -1315,8 +1315,8 @@ def _prefer_draft_payment_fields(invoice: InvoiceData, draft: dict) -> InvoiceDa
     reads the Zahlteil (payment slip), whereas vision-OCR can confuse a
     Zahlteil-IBAN with a different IBAN printed elsewhere on the
     document (letterhead, terms-and-conditions, contact block) and has
-    been observed to mangle alphanumeric Swiss IBANs (`CH22 3000 00DE
-    1611 6572 0` read as `CH3909000000161165720`).
+    been observed to mangle alphanumeric Swiss IBANs (`CH20 3199 90DE
+    1234 5678 9` read as `CH1709999000123456789`).
 
     Both values are still passed through the same normalization +
     validation as OCR output (`_normalize_iban` enforces mod-97;

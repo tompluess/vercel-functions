@@ -258,13 +258,13 @@ def test_resolved_kommission_triggers_assign_to_project(client, stub_pipeline):
     OCR returning that same commission → one `assign_to_project` POST
     per line item, with the fixed param contract."""
     stub_pipeline["projects"] = [{
-        "id": 23345545, "name": "Sanierung Haldenweg",
-        "custom_properties": {"Kommission": "#Haldenweg12_Jegensdorf"},
+        "id": 23345545, "name": "Sanierung Birkenweg",
+        "custom_properties": {"Kommission": "#Birkenweg12_Testikon"},
     }]
     # Override the OCR'd commission for this test so it actually
     # resolves to the project above.
     ocr = dict(SAMPLE_OCR)
-    ocr["commission"] = "PVA Haldenweg 12_Jegensdorf"
+    ocr["commission"] = "PVA Birkenweg 12_Testikon"
     stub_pipeline["ocr_text"] = json.dumps(ocr)
     raw = json.dumps(WEBHOOK_BODY).encode()
     headers = signed_headers(raw, target="Purchase::Draft", event="create")
@@ -272,7 +272,7 @@ def test_resolved_kommission_triggers_assign_to_project(client, stub_pipeline):
                        headers=headers)
     assert resp.status_code == 200
     assert resp.json()["assigned_project_id"] == 23345545
-    assert resp.json()["assigned_project_name"] == "Sanierung Haldenweg"
+    assert resp.json()["assigned_project_name"] == "Sanierung Birkenweg"
     assert len(stub_pipeline["assigns"]) == 1
     assign = stub_pipeline["assigns"][0]
     assert assign["url"].endswith(f"/purchases/4001234/assign_to_project")
@@ -290,14 +290,14 @@ def test_project_aufwandkonto_overrides_4000_default(client, stub_pipeline):
     """Project's Aufwandkonto custom-property → category_id resolves to
     the override (4500), not the 4000 default."""
     stub_pipeline["projects"] = [{
-        "id": 23345545, "name": "Sanierung Haldenweg",
+        "id": 23345545, "name": "Sanierung Birkenweg",
         "custom_properties": {
-            "Kommission": "#Haldenweg12_Jegensdorf",
+            "Kommission": "#Birkenweg12_Testikon",
             "Aufwandkonto": "4500",
         },
     }]
     ocr = dict(SAMPLE_OCR)
-    ocr["commission"] = "PVA Haldenweg 12_Jegensdorf"
+    ocr["commission"] = "PVA Birkenweg 12_Testikon"
     stub_pipeline["ocr_text"] = json.dumps(ocr)
     raw = json.dumps(WEBHOOK_BODY).encode()
     headers = signed_headers(raw, target="Purchase::Draft", event="create")
@@ -360,11 +360,11 @@ def test_manual_upload_subject_reaches_anthropic_and_the_titles(
     both the purchase and line-item title, and a 📎 provenance comment
     records who uploaded it."""
     stub_pipeline["ocr_text"] = json.dumps(
-        {**SAMPLE_OCR, "position_title": "Mittagessen 20.8. — Ligu Lehm"})
+        {**SAMPLE_OCR, "position_title": "Mittagessen 20.8. — Restaurant Muster"})
     body = json.dumps({**WEBHOOK_BODY,
                        "title": "Mittagessen 20.8.",
-                       "user": {"id": 933633806, "firstname": "Tom",
-                                "lastname": "Plüss"}}).encode()
+                       "user": {"id": 100000003, "firstname": "Max",
+                                "lastname": "Müller"}}).encode()
     resp = client.post("/api/supplier-invoice-ocr", content=body,
                        headers=signed_headers(body, target="Purchase::Draft",
                                               event="create"))
@@ -378,12 +378,12 @@ def test_manual_upload_subject_reaches_anthropic_and_the_titles(
 
     created = next(c[2] for c in stub_pipeline["calls"]
                    if c[0] == "POST" and c[1].endswith("/purchases"))
-    assert created["title"] == "Mittagessen 20.8. — Ligu Lehm"
-    assert created["items"][0]["title"] == "Mittagessen 20.8. — Ligu Lehm"
+    assert created["title"] == "Mittagessen 20.8. — Restaurant Muster"
+    assert created["items"][0]["title"] == "Mittagessen 20.8. — Restaurant Muster"
 
     comments = [c[2]["text"] for c in stub_pipeline["calls"]
                 if c[0] == "POST" and c[1].endswith("/comments")]
-    assert any("📎 Manueller Upload" in t and "Tom Plüss" in t
+    assert any("📎 Manueller Upload" in t and "Max Müller" in t
                for t in comments)
 
 
@@ -392,7 +392,7 @@ def test_email_draft_sends_no_operator_subject(client, stub_pipeline):
     identical to what it was before the feature."""
     body = json.dumps({**WEBHOOK_BODY,
                        "title": "Ihr Beleg Rechnung 2026-4022608",
-                       "email_from": "rechnung@ch.krannich-solar.com"}).encode()
+                       "email_from": "rechnung@lieferant.example"}).encode()
     resp = client.post("/api/supplier-invoice-ocr", content=body,
                        headers=signed_headers(body, target="Purchase::Draft",
                                               event="create"))
@@ -494,12 +494,12 @@ def test_no_file_url_is_skipped_with_telegram_alert(client, stub_pipeline):
 # --- smart-me energy-expense branch ------------------------------------------
 
 SAMPLE_ENERGY_OCR = {
-    "objekt": "Gesamtverbrauch (Hauptstrasse 33 Leimbach)",
-    "net_amount": 558.09,
+    "objekt": "Gesamtverbrauch (Hauptstrasse 33 Beispielwil)",
+    "net_amount": 512.34,
     "period_from": "2026-01-01",
     "period_to": "2026-06-30",
     "invoice_date": "2026-07-05",
-    "invoice_number": "10007",
+    "invoice_number": "10001",
     "confidence": 0.95,
 }
 
@@ -514,9 +514,9 @@ SMARTME_WEBHOOK_BODY = {
 
 ENERGY_PROJECTS = [
     {"id": 947440794,
-     "name": "Hauptstrasse 33, Leimbach, Solarstrom Eigenverbrauch",
+     "name": "Hauptstrasse 33, Beispielwil, Solarstrom Eigenverbrauch",
      "tags": ["Contracting", "Eigenverbrauch", "Stromproduktion"]},
-    {"id": 947749060, "name": "ZEV Strombezug, Blumenrain 1, Oberkirch",
+    {"id": 947749060, "name": "ZEV Strombezug, Rosenweg 1, Musterdorf",
      "tags": ["ZEV"]},
 ]
 
@@ -542,7 +542,7 @@ def test_smartme_draft_creates_expense_not_purchase(client, stub_pipeline):
     assert expense["url"].endswith("/api/v1/projects/947440794/expenses")
     payload = expense["payload"]
     assert payload["unit"] == "Netto"
-    assert payload["unit_price"] == 558.09
+    assert payload["unit_price"] == 512.34
     assert payload["unit_cost"] == 0
     assert payload["service_period_from"] == "2026-01-01"
     assert payload["service_period_to"] == "2026-06-30"

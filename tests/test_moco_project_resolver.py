@@ -58,17 +58,17 @@ def test_resolve_exact_match_case_insensitive(projects):
 
 
 def test_resolve_matches_across_punctuation_and_descriptive_prefix():
-    """Regression: project `#Haldenweg12_Jegensdorf` should match the
-    OCR'd `PVA Haldenweg 12_Jegensdorf` (descriptive `PVA ` prefix,
-    space after `Haldenweg`, leading `#` on the Moco side).
+    """Regression: project `#Birkenweg12_Testikon` should match the
+    OCR'd `PVA Birkenweg 12_Testikon` (descriptive `PVA ` prefix,
+    space after `Birkenweg`, leading `#` on the Moco side).
 
     Aggressive normalization strips all non-alphanumerics, so both
-    collapse to `haldenweg12jegensdorf` / `pvahaldenweg12jegensdorf`
+    collapse to `birkenweg12testikon` / `pvabirkenweg12testikon`
     and the substring fallback succeeds.
     """
-    projects = [_proj(1, "Haldenweg", "#Haldenweg12_Jegensdorf")]
+    projects = [_proj(1, "Birkenweg", "#Birkenweg12_Testikon")]
     r = MocoProjectResolver(projects)
-    m = r.resolve("PVA Haldenweg 12_Jegensdorf")
+    m = r.resolve("PVA Birkenweg 12_Testikon")
     assert m.status == "matched"
     assert m.tier == "substring"
     assert m.project["id"] == 1
@@ -77,9 +77,9 @@ def test_resolve_matches_across_punctuation_and_descriptive_prefix():
 def test_resolve_noisy_ocr_result_substring_match():
     """Regression: Noisy OCR Kommission should match a lengthy project name by substring.
     """
-    projects = [_proj(1, "P25031 PVA & Batteriespeicher, Stroppelstrasse19, Untersiggenthal", None)]
+    projects = [_proj(1, "P25099 PVA & Batteriespeicher, Ahornstrasse19, Obertestikon", None)]
     r = MocoProjectResolver(projects)
-    m = r.resolve("Gutschrift zur AB 2025-2013338, Stroppelstrasse19_Untersiggenthal")
+    m = r.resolve("Gutschrift zur AB 2025-1234567, Ahornstrasse19_Obertestikon")
     assert m.status == "matched"
     assert m.tier == "token-overlap"
     assert m.project["id"] == 1

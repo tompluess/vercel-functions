@@ -112,7 +112,7 @@ class EnergyBillData:
     """
 
     # The "Objekt" line, verbatim incl. the parenthesized site address —
-    # e.g. "Gesamtverbrauch (Hauptstrasse 33 Leimbach)". Drives the
+    # e.g. "Gesamtverbrauch (Hauptstrasse 33 Beispielwil)". Drives the
     # project match, so the address portion must not be trimmed.
     objekt: str | None
     net_amount: float | None    # "Netto-Betrag" in CHF (excl. VAT)
@@ -145,14 +145,14 @@ class EnergyCreditNoteData:
     """
 
     # The Objekt line from the Rücklieferung/Gutschrift section
-    # specifically (e.g. "Produktion PVA HEIV Meierhofweg 10") — NOT the
+    # specifically (e.g. "Produktion PVA XYZ Musterhofweg 10") — NOT the
     # Objekt of a same-document consumption/Eigenbedarf section, which
     # can differ within the same PDF. This is the PRIMARY project-matching
     # signal (see `EnergyCreditNoteService.process`'s fallback to
     # `objekt_top_level` below when this one fails to match).
     objekt: str | None
     # The Objekt line from the document's TOP-LEVEL summary (e.g. "Ihre
-    # Gutschrift" / "Objekt: vZEV Krugel 1 Oberkirch") — a FALLBACK
+    # Gutschrift" / "Objekt: vZEV Mattenhof 1 Musterdorf") — a FALLBACK
     # project-matching signal, tried only when `objekt` fails to match.
     # Confirmed live (draft 3143993) that some vZEV community statements
     # print a generic, non-site-specific Objekt on the production section
@@ -160,12 +160,12 @@ class EnergyCreditNoteData:
     # actual site name — see `specs/SPEC_energy_credit_note.md`, D7.
     objekt_top_level: str | None
     # The document's TOP-LEVEL Gutschriftsbetrag (inkl. MWST) — e.g. "Ihre
-    # Gutschrift CHF 3'785.65" — NOT the production section's own
+    # Gutschrift CHF 3'456.78" — NOT the production section's own
     # Nettobetrag. Always normalized to a POSITIVE magnitude (the amount
     # owed TO PVcontracting) regardless of how the source EVU prints the
     # sign — confirmed live that some suppliers (EGBB) frame their entire
     # statement as a negative payout/deduction figure (e.g. "Elektrizität
-    # Rücklieferung -908.25") while others (CKW) print it as a plain
+    # Rücklieferung -800.50") while others (CKW) print it as a plain
     # positive total. See `_to_energy_credit_note_data`. The bookable
     # ex-VAT amount is DERIVED from this, not OCR'd — see
     # `_derive_net_amount` in `energy_credit_note_service.py`:
@@ -221,7 +221,7 @@ SYSTEM_PROMPT = (
     "  - Swiss IBAN: exactly 21 characters — 'CH' + 2 check digits + 5 "
     "digit bank code + 12 ALPHANUMERIC account characters. The account "
     "portion is NOT necessarily all digits: real-world Swiss IBANs often "
-    "contain uppercase letters (e.g. 'CH22 3000 00DE 1611 6572 0' has "
+    "contain uppercase letters (e.g. 'CH20 3199 90DE 1234 5678 9' has "
     "'DE' inside the account part). Read each character literally — do "
     "NOT silently convert letters to digits to make it look 'cleaner'. "
     "Strip whitespace. If your extraction is not exactly 21 characters, "
@@ -250,7 +250,7 @@ SYSTEM_PROMPT = (
     '  "qr_reference": "string — QR-Referenznummer, exactly 27 digits, or null",\n'
     '  "creditor_reference": "string — ISO 11649 SCOR / Structured Creditor '
     'Reference, starting with \\"RF\\" followed by 2 check digits and up to '
-    '21 alphanumeric characters (e.g. \\"RF37 R003 2202 6060 7\\"). Used on '
+    '21 alphanumeric characters (e.g. \\"RF74 R001 2345 6789 7\\"). Used on '
     'plain bank transfers (non-QR-bill). DISTINCT from qr_reference — never '
     'put an RF-reference in qr_reference, never put a 27-digit QR-reference '
     'in creditor_reference. Also do NOT echo this value into '
@@ -267,13 +267,13 @@ SYSTEM_PROMPT = (
     'uploaded the document and states the BUSINESS PURPOSE of the expense — '
     'something the document itself cannot tell you (e.g. '
     '\\"Mittagessen 20.8.\\" on a restaurant receipt, or '
-    '\\"Geschäftsessen mit Beraterin E. Aschwanden\\"). Lead with it, and '
+    '\\"Geschäftsessen mit Beraterin E. Muster\\"). Lead with it, and '
     'append the document\'s own description after \\" - \\" (a plain '
     'ASCII hyphen — Bexio rejects an em dash downstream) only when that '
     'adds information the Betreff does not already carry. IGNORE the '
     'Betreff completely when it is just a file name or scanner output '
     '(ends in .pdf/.jpg/.jpeg/.png/.heic, or looks like '
-    '\\"IMG_2481\\" / \\"260731 CKW Meierhofweg10 Rechnung 600 949 594.pdf\\") '
+    '\\"IMG_2481\\" / \\"260731 CKW Musterhofweg10 Rechnung 600 123 456.pdf\\") '
     '— in that case return the description alone. When no Operator-Betreff '
     'is supplied at all, return the description verbatim.",\n'
     '  "is_credit_note": "boolean — true if this is a credit note '
@@ -321,7 +321,7 @@ ENERGY_BILL_SYSTEM_PROMPT = (
     "{\n"
     '  "objekt": "string — the Objekt line VERBATIM, including any '
     'parenthesized site address (e.g. \\"Gesamtverbrauch (Hauptstrasse 33 '
-    'Leimbach)\\"). Do not shorten or drop the address — it identifies '
+    'Beispielwil)\\"). Do not shorten or drop the address — it identifies '
     'the installation.",\n'
     '  "net_amount": "number — the Netto-Betrag in CHF (the net total '
     'EXCLUDING Mehrwertsteuer, from the Übersicht table — NOT the '
@@ -370,7 +370,7 @@ ENERGY_CREDIT_NOTE_SYSTEM_PROMPT = (
     "{\n"
     '  "objekt": "string — the Objekt line VERBATIM from the '
     'Rücklieferung/Gutschrift/production section specifically (e.g. '
-    '\\"Produktion PVA HEIV Meierhofweg 10\\"). If the document also '
+    '\\"Produktion PVA XYZ Musterhofweg 10\\"). If the document also '
     'shows a different Objekt for an Eigenbedarf/consumption section, '
     'do NOT use that one.",\n'
     '  "objekt_top_level": "string — the Objekt line VERBATIM from the '
@@ -385,7 +385,7 @@ ENERGY_CREDIT_NOTE_SYSTEM_PROMPT = (
     'Nettobetrag for this field. ALWAYS return a POSITIVE number (the '
     'amount owed TO PVcontracting), even if the source document prints '
     'every figure as negative because it frames the whole statement as a '
-    'payout/refund (e.g. \\"Elektrizität Rücklieferung -908.25\\" on an '
+    'payout/refund (e.g. \\"Elektrizität Rücklieferung -800.50\\" on an '
     'EGBB-style statement) — use the absolute value.",\n'
     '  "vat_rate": "number — VAT rate applicable to the production/credit '
     'section, as a decimal (e.g. 0.081) or null",\n'
@@ -775,8 +775,7 @@ QR_REFERENCE_LENGTH = 27
 # references use. The 27th digit is a checksum over the first 26, so a
 # transcription error that happens to preserve the length is still
 # catchable. Table per the Six Payment Services ISR specification;
-# verified against four live references from Moco purchases (Solarmarkt,
-# smart-me, Krannich, Solar Manager) — all four check out.
+# verified against live references from four different suppliers.
 _QR_CHECK_TABLE = (0, 9, 4, 6, 8, 2, 7, 1, 3, 5)
 
 
@@ -799,8 +798,8 @@ def _normalize_qr_reference(value) -> str | None:
 
     The **check digit** is verified too. Length alone let a
     length-preserving misread through — and those happen: on one live
-    document the model transcribed `...000000339080540 24177` for
-    `...000000033908054024177`, dropping a zero from the long zero-run.
+    document the model transcribed `...000000123456789 01236` for
+    `...000000012345678901236`, dropping a zero from the long zero-run.
     That one was caught by length, but the same slip landing on a digit
     instead of a zero-run would not have been, and a wrong reference is a
     payment posted against the wrong invoice at the supplier. Same
@@ -868,8 +867,8 @@ def _normalize_iban(value) -> str | None:
 
     Why null on checksum failure: Sonnet occasionally mis-OCRs Swiss
     QR-IBANs that contain alphanumeric characters in the account portion
-    (observed: real `CH22 3000 00DE 1611 6572 0` read as
-    `CH3909000000161165720` — the model dropped the "00DE" and re-padded
+    (observed, shown with invented numbers: `CH20 3199 90DE 1234 5678 9` read as
+    `CH1709999000123456789` — the model dropped the "00DE" and re-padded
     with digits). The mangled IBAN passes the 21-char length gate but
     fails mod-97; nulling it out is far safer than pushing it to Moco,
     where a wrong IBAN would silently send the QR-bill payment to the
@@ -902,7 +901,7 @@ def _normalize_creditor_reference(value) -> str | None:
     A=10..Z=35, must be ≡ 1 mod 97). Invalid / wrong length → None.
 
     The model occasionally returns the reference with the printed spacing
-    (`"RF37 R003 2202 6060 7"`); the alnum-strip handles that. Anything
+    (`"RF74 R001 2345 6789 7"`); the alnum-strip handles that. Anything
     that survives is safe to put in Moco's `reference` field.
     """
     if value is None:
@@ -937,7 +936,7 @@ def _lift_creditor_reference_from_purpose(purpose: str) -> tuple[str | None, str
     # SCOR printed form: "RF" + 2 digits + groups of uppercase-alphanumerics,
     # often space-separated. Case-sensitive so the regex stops at the first
     # lowercase character (otherwise IGNORECASE would let it greedily eat
-    # trailing prose like "RF87 ... 0000 Rechnung Mai" as one match and the
+    # trailing prose like "RF86 ... 0000 Rechnung Mai" as one match and the
     # subsequent length check would discard the whole capture).
     match = _re.search(
         r"\bRF\d{2}(?:\s*[A-Z0-9]+)+\b",

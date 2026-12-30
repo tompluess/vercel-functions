@@ -58,7 +58,7 @@ PAYMENT_NOTE_MAX_CHARS = 80
 # Bexio's own limit, learned from a 400 on `POST /4.0/purchase/bills`:
 #   payment.booking_text size must be between 1 and 35
 # Moco purchase 4642736 (solar) carried a till-slip transaction line as
-# its `receipt_identifier` — "0750 19.08.2026 16:07 0011 000171 004642",
+# its `receipt_identifier` — "0001 01.01.2026 12:00 0001 000123 004567",
 # 40 chars — which the OCR flow reads off a Hornbach Kassenbon as the
 # invoice number.
 #

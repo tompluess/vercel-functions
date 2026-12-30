@@ -194,8 +194,8 @@ def test_extract_nulls_qr_reference_when_length_is_not_27(client, calls):
     notices via the side-by-side in Moco + the confidence-based Telegram
     alert (SPEC step 2)."""
     # 26 digits — one short, mirrors the real OCR miss observed in prod
-    # ("000000010283608960437 31282" stripped to digits).
-    payload = {**SAMPLE_OCR, "qr_reference": "00000001028360896043731282"}
+    # ("000000012345678901234 56789" stripped to digits).
+    payload = {**SAMPLE_OCR, "qr_reference": "00000001234567890123456789"}
     calls["next_response"] = _anthropic_response(json.dumps(payload))
     result = client.extract(PDF_BYTES)
     assert result.qr_reference is None
@@ -246,14 +246,14 @@ def test_extract_treats_null_optional_fields_as_none(client, calls):
 
 def test_extract_normalizes_creditor_reference_strips_spaces(client, calls):
     """ISO 11649 SCOR is printed with spacing on Swiss bills
-    (`RF87 R003 2202 6060 70000 00000`). Normalize to the canonical
+    (`RF86 R001 2345 6789 70000 00000`). Normalize to the canonical
     space-free uppercase form before sending to Moco's reference field."""
     payload = {**SAMPLE_OCR,
                "qr_reference": None,
-               "creditor_reference": "rf43 r003 2202 6060 70"}
+               "creditor_reference": "rf25 r001 2345 6789 70"}
     calls["next_response"] = _anthropic_response(json.dumps(payload))
     result = client.extract(PDF_BYTES)
-    assert result.creditor_reference == "RF43R0032202606070"
+    assert result.creditor_reference == "RF25R0012345678970"
 
 
 def test_extract_nulls_creditor_reference_with_invalid_checksum(client, calls):
@@ -261,7 +261,7 @@ def test_extract_nulls_creditor_reference_with_invalid_checksum(client, calls):
     safety rule as IBAN — better no reference than a wrong one routed at
     the bank."""
     payload = {**SAMPLE_OCR, "qr_reference": None,
-               "creditor_reference": "RF44R0032202606070"}   # cd flipped
+               "creditor_reference": "RF26R0012345678970"}   # cd flipped
     calls["next_response"] = _anthropic_response(json.dumps(payload))
     result = client.extract(PDF_BYTES)
     assert result.creditor_reference is None
@@ -286,11 +286,11 @@ def test_extract_lifts_scor_out_of_payment_purpose(client, calls):
     payload = {**SAMPLE_OCR,
                "qr_reference": None,
                "creditor_reference": None,
-               "payment_purpose": "RF43 R003 2202 6060 70 "
+               "payment_purpose": "RF25 R001 2345 6789 70 "
                                   "Rechnung Mai 2026"}
     calls["next_response"] = _anthropic_response(json.dumps(payload))
     result = client.extract(PDF_BYTES)
-    assert result.creditor_reference == "RF43R0032202606070"
+    assert result.creditor_reference == "RF25R0012345678970"
     assert result.payment_purpose == "Rechnung Mai 2026"
 
 
@@ -407,7 +407,7 @@ def test_extract_raises_when_response_has_no_content_block(client, calls):
 def test_extract_tolerates_reasoning_preamble_before_json(client, calls):
     """Regression: when length-check guidance triggers Sonnet to think out
     loud (correct IBAN/QR-Ref but with a preamble like '**IBAN analysis:**
-    ... CH72 3000 5254 2480 0603 A ...'), the parser must scan past the
+    ... CH79 3199 9123 4567 8900 A ...'), the parser must scan past the
     text and find the first balanced JSON object. Observed in real OCR runs
     against PVcontracting invoices — the prompt's length constraints fix the
     digit-padding bug, but trade off strict 'JSON only' compliance."""
@@ -415,7 +415,7 @@ def test_extract_tolerates_reasoning_preamble_before_json(client, calls):
         "I need to carefully extract the data, paying special attention to "
         "the IBAN and QR reference number from the payment slip.\n\n"
         "**IBAN analysis:**\n"
-        "From the Zahlteil: `CH72 3000 5254 2480 0603 A`\n"
+        "From the Zahlteil: `CH79 3199 9123 4567 8900 A`\n"
         "- 5 groups of 4 + 1 trailing char = 21 chars ✓\n\n"
         "Here is the extracted data:\n\n"
     )
@@ -529,12 +529,12 @@ def test_constructor_accepts_custom_model_override(calls):
 # --- extract_energy_bill (smart-me Energiekostenabrechnung schema) ------------
 
 SAMPLE_ENERGY_OCR = {
-    "objekt": "Gesamtverbrauch (Hauptstrasse 33 Leimbach)",
-    "net_amount": 558.09,
+    "objekt": "Gesamtverbrauch (Hauptstrasse 33 Beispielwil)",
+    "net_amount": 512.34,
     "period_from": "2026-01-01",
     "period_to": "2026-06-30",
     "invoice_date": "2026-07-05",
-    "invoice_number": "10007",
+    "invoice_number": "10001",
     "confidence": 0.95,
 }
 
@@ -558,21 +558,21 @@ def test_extract_energy_bill_parses_all_fields(client, calls):
     calls["next_response"] = _anthropic_response(
         json.dumps(SAMPLE_ENERGY_OCR))
     bill = client.extract_energy_bill(PDF_BYTES)
-    assert bill.objekt == "Gesamtverbrauch (Hauptstrasse 33 Leimbach)"
-    assert bill.net_amount == 558.09
+    assert bill.objekt == "Gesamtverbrauch (Hauptstrasse 33 Beispielwil)"
+    assert bill.net_amount == 512.34
     assert bill.period_from == "2026-01-01"
     assert bill.period_to == "2026-06-30"
     assert bill.invoice_date == "2026-07-05"
-    assert bill.invoice_number == "10007"
+    assert bill.invoice_number == "10001"
     assert bill.confidence == 0.95
 
 
 def test_extract_energy_bill_coerces_numeric_strings(client, calls):
-    payload = {**SAMPLE_ENERGY_OCR, "net_amount": "558.09",
+    payload = {**SAMPLE_ENERGY_OCR, "net_amount": "512.34",
                "confidence": "0.9"}
     calls["next_response"] = _anthropic_response(json.dumps(payload))
     bill = client.extract_energy_bill(PDF_BYTES)
-    assert bill.net_amount == 558.09
+    assert bill.net_amount == 512.34
     assert bill.confidence == 0.9
 
 
@@ -591,20 +591,20 @@ def test_extract_energy_bill_tolerates_reasoning_preamble(client, calls):
             + json.dumps(SAMPLE_ENERGY_OCR))
     calls["next_response"] = _anthropic_response(text)
     bill = client.extract_energy_bill(PDF_BYTES)
-    assert bill.net_amount == 558.09
+    assert bill.net_amount == 512.34
 
 
 # --- extract_energy_credit_note ------------------------------------------------
 
 SAMPLE_CREDIT_NOTE_OCR = {
-    "objekt": "Produktion PVA HEIV Meierhofweg 10",
-    "objekt_top_level": "Eigenbedarf PVA HEIV Meierhofweg 10",
-    "gross_amount": 3785.65,
+    "objekt": "Produktion PVA XYZ Musterhofweg 10",
+    "objekt_top_level": "Eigenbedarf PVA XYZ Musterhofweg 10",
+    "gross_amount": 3456.78,
     "vat_rate": 0.081,
     "period_from": "2026-04-01",
     "period_to": "2026-06-30",
     "invoice_date": "2026-07-31",
-    "invoice_number": "600949594",
+    "invoice_number": "600123456",
     "confidence": 0.93,
 }
 
@@ -626,41 +626,41 @@ def test_extract_energy_credit_note_parses_all_fields(client, calls):
     calls["next_response"] = _anthropic_response(
         json.dumps(SAMPLE_CREDIT_NOTE_OCR))
     credit = client.extract_energy_credit_note(PDF_BYTES)
-    assert credit.objekt == "Produktion PVA HEIV Meierhofweg 10"
-    assert credit.objekt_top_level == "Eigenbedarf PVA HEIV Meierhofweg 10"
-    assert credit.gross_amount == 3785.65
+    assert credit.objekt == "Produktion PVA XYZ Musterhofweg 10"
+    assert credit.objekt_top_level == "Eigenbedarf PVA XYZ Musterhofweg 10"
+    assert credit.gross_amount == 3456.78
     assert credit.vat_rate == pytest.approx(0.081)
     assert credit.period_from == "2026-04-01"
     assert credit.period_to == "2026-06-30"
     assert credit.invoice_date == "2026-07-31"
-    assert credit.invoice_number == "600949594"
+    assert credit.invoice_number == "600123456"
     assert credit.confidence == 0.93
 
 
 def test_extract_energy_credit_note_objekt_top_level_can_differ_from_objekt(
         client, calls):
-    """Real-world regression (draft 3143993, CKW vZEV Krugel 1 Oberkirch):
+    """Real-world regression (draft 3143993, CKW vZEV Mattenhof 1 Musterdorf):
     the production section's Objekt can be a generic label ("vZEV
     Überschuss") while the top-level summary's Objekt carries the actual
     site name — the two fields must be extracted independently."""
     payload = {**SAMPLE_CREDIT_NOTE_OCR, "objekt": "vZEV Überschuss",
-               "objekt_top_level": "vZEV Krugel 1 Oberkirch"}
+               "objekt_top_level": "vZEV Mattenhof 1 Musterdorf"}
     calls["next_response"] = _anthropic_response(json.dumps(payload))
     credit = client.extract_energy_credit_note(PDF_BYTES)
     assert credit.objekt == "vZEV Überschuss"
-    assert credit.objekt_top_level == "vZEV Krugel 1 Oberkirch"
+    assert credit.objekt_top_level == "vZEV Mattenhof 1 Musterdorf"
 
 
 def test_extract_energy_credit_note_normalizes_negative_gross_amount():
     """Real-world regression (draft 3143992, EGBB): some EVUs frame their
     ENTIRE statement as a negative payout figure ("Elektrizität
-    Rücklieferung -908.25", gross -840.20) rather than CKW's plain-positive
+    Rücklieferung -800.50", gross -750.10) rather than CKW's plain-positive
     convention. `gross_amount` must always come out positive — a hard
     code-level guarantee, not just prompt wording."""
     from api.anthropic_ocr_client import _to_energy_credit_note_data
     credit = _to_energy_credit_note_data(
-        {**SAMPLE_CREDIT_NOTE_OCR, "gross_amount": -840.20})
-    assert credit.gross_amount == 840.20
+        {**SAMPLE_CREDIT_NOTE_OCR, "gross_amount": -750.10})
+    assert credit.gross_amount == 750.10
 
 
 def test_extract_energy_credit_note_missing_gross_amount_stays_none():
@@ -671,11 +671,11 @@ def test_extract_energy_credit_note_missing_gross_amount_stays_none():
 
 
 def test_extract_energy_credit_note_coerces_numeric_strings(client, calls):
-    payload = {**SAMPLE_CREDIT_NOTE_OCR, "gross_amount": "-3785.65",
+    payload = {**SAMPLE_CREDIT_NOTE_OCR, "gross_amount": "-3456.78",
                "confidence": "0.9"}
     calls["next_response"] = _anthropic_response(json.dumps(payload))
     credit = client.extract_energy_credit_note(PDF_BYTES)
-    assert credit.gross_amount == 3785.65
+    assert credit.gross_amount == 3456.78
     assert credit.confidence == 0.9
 
 
@@ -696,7 +696,7 @@ def test_extract_energy_credit_note_tolerates_reasoning_preamble(client, calls):
             + json.dumps(SAMPLE_CREDIT_NOTE_OCR))
     calls["next_response"] = _anthropic_response(text)
     credit = client.extract_energy_credit_note(PDF_BYTES)
-    assert credit.gross_amount == 3785.65
+    assert credit.gross_amount == 3456.78
 
 
 # --- operator subject (manual-upload drafts) --------------------------------
@@ -755,9 +755,9 @@ def test_system_prompt_documents_the_filename_escape_hatch(client, calls):
 
 def test_position_title_is_parsed(client, calls):
     calls["next_response"] = _anthropic_response(json.dumps(
-        {**SAMPLE_OCR, "position_title": "Mittagessen 20.8. — Ligu Lehm"}))
+        {**SAMPLE_OCR, "position_title": "Mittagessen 20.8. — Restaurant Muster"}))
     invoice = client.extract(PDF_BYTES, subject="Mittagessen 20.8.")
-    assert invoice.position_title == "Mittagessen 20.8. — Ligu Lehm"
+    assert invoice.position_title == "Mittagessen 20.8. — Restaurant Muster"
     # `description` stays a pure reading of the document.
     assert invoice.description == SAMPLE_OCR["description"]
 
@@ -772,23 +772,25 @@ def test_missing_position_title_is_none(client, calls):
 #
 # The 27th digit is a "Modulo 10, rekursiv" checksum over the first 26.
 # Length alone let a length-preserving misread through, and those happen:
-# on a live Solarmarkt bill the model transcribed
-# `...000000339080540 24177` for `...000000033908054024177`, dropping a
+# on a live supplier bill the model transcribed
+# `...000000123456789 01236` for `...000000012345678901236`, dropping a
 # zero from the long zero-run. A wrong reference is a payment posted
 # against the wrong invoice at the supplier.
 
-LIVE_QR_REFERENCES = [
-    "123456000000033908054024177",   # Solarmarkt GmbH
-    "000000000006547202647634381",   # smart-me AG
-    "971625000013275202640226089",   # Krannich Solar AG
-    "002953000013855365463231878",   # Solar Manager AG
+QR_REFERENCES = [
+    "210000000003139471430009017",   # published example
+    "123456000000012345678901236",   # long zero-run in the middle
+    "000000000009876543210987652",   # leading zeros
+    "970000000011112222333344441",
+    "009900000024680135792468016",
 ]
 
 
-@pytest.mark.parametrize("reference", LIVE_QR_REFERENCES)
-def test_live_references_pass_the_check_digit(reference):
-    """Guards the algorithm itself against a wrong lookup table: every one
-    of these was read off a real Swiss QR-bill."""
+@pytest.mark.parametrize("reference", QR_REFERENCES)
+def test_valid_references_pass_the_check_digit(reference):
+    """Guards the algorithm itself against a wrong lookup table: the
+    first one is the published example from the Swiss QR-bill guidelines,
+    the others are invented."""
     from api.anthropic_ocr_client import _normalize_qr_reference
     assert _normalize_qr_reference(reference) == reference
 
@@ -797,13 +799,13 @@ def test_bad_check_digit_is_nulled(client, calls):
     """A single digit altered mid-reference keeps the length but breaks the
     checksum — this is what length-only validation missed."""
     calls["next_response"] = _anthropic_response(json.dumps(
-        {**SAMPLE_OCR, "qr_reference": "123456000000033908054024187"}))
+        {**SAMPLE_OCR, "qr_reference": "123456000000012345678901246"}))
     assert client.extract(PDF_BYTES).qr_reference is None
 
 
 def test_check_digit_is_computed_over_the_first_26_digits():
     from api.anthropic_ocr_client import _qr_check_digit
-    for reference in LIVE_QR_REFERENCES:
+    for reference in QR_REFERENCES:
         assert _qr_check_digit(reference[:26]) == int(reference[26])
 
 
@@ -811,6 +813,6 @@ def test_formatting_is_stripped_before_the_check(client, calls):
     """The slip prints the reference in groups and Sonnet echoes them; the
     checksum must be computed on the digits-only form."""
     calls["next_response"] = _anthropic_response(json.dumps(
-        {**SAMPLE_OCR, "qr_reference": "12 34560 00000 03390 80540 24177"}))
+        {**SAMPLE_OCR, "qr_reference": "12 34560 00000 01234 56789 01236"}))
     assert client.extract(PDF_BYTES).qr_reference == \
-        "123456000000033908054024177"
+        "123456000000012345678901236"
