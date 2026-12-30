@@ -67,7 +67,7 @@ Eine Variable pro Projekt steuert den Umgang mit dem Label «Test» (Gross-/Klei
 | `only` | nur Belege mit «Test» werden verarbeitet, alle anderen übersprungen |
 | `all` | kein Filter, alle Belege werden verarbeitet |
 
-Die Variable ist nicht Pflicht, der Standard ist `exclude`. Ein anderer Wert führt zu einem Fehler 500, damit ein Tippfehler nicht still als `exclude` gilt. **In `cashctrl-test` muss `only` gesetzt sein**, sonst verarbeitet das Testprojekt alle echten Belege. Der Filter gilt auch für die direkte Übergabe nach OCR.
+Die Variable ist nicht Pflicht, der Standard ist `exclude`. Ein anderer Wert führt zu einem Fehler 500, damit ein Tippfehler nicht still als `exclude` gilt. **`cashctrl-test` läuft seit dem 30.12.2026 bewusst mit `all` und Stichtag 01.12.2026**, damit auch echte Ausgaben geprüft werden. Jede Ausgabe ab dem Stichtag, die in Moco erstellt oder geändert wird, geht damit in die Testorganisation und erhält in Moco ein CashCtrl-Label. Vor dem produktiven Start müssen diese Labels weg, sonst sieht eine Ausgabe übernommen aus, die im produktiven Account fehlt. Mit `only` verarbeitet das Projekt nur Belege mit «Test», und die Telegram-Meldungen beginnen mit `[TEST]`. Der Filter gilt auch für die direkte Übergabe nach OCR.
 
 **E3, entschieden: Der Filter kommt zuerst in die produktiven Bexio-Endpunkte** (Ausgaben und Rechnungen), als erster eigener PR. Ohne ihn landet jede Test-Ausgabe in der echten Bexio-Buchhaltung, gebucht und bei vorhandener IBAN mit Zahlungsausgang.
 
@@ -461,7 +461,7 @@ Eine Zahlung auf eine normale IBAN ohne QR-Referenz steht richtig in der Datei (
 | 1 | Test-Filter in den Bexio-Endpunkten (E3) | Spezifikation freigegeben |
 | 2 | Tests aus Kapitel 17 in der Testorganisation | OK pro Schreibzugriff |
 | 3 | Umsetzung, Feature-Branches vor dem Merge in `cashctrl-test` mit «Test»-Belegen prüfen | Phasen 1 und 2 |
-| 4 | `cashctrl-prod` einrichten, noch ohne Webhooks. In CashCtrl das Geschäftsjahr 2027 und die Felder `moco-id` und `sync-hash` anlegen | Import 2023 bis 2026 fertig, Account freigegeben |
+| 4 | Labels «CashCtrl» und «CashCtrl prüfen» aus der Testphase in Moco entfernen, Webhooks von `cashctrl-test` deaktivieren oder dessen Filter auf `only` stellen (4.2). `cashctrl-prod` einrichten, noch ohne Webhooks. In CashCtrl das Geschäftsjahr 2027 und die Felder `moco-id` und `sync-hash` anlegen | Import 2023 bis 2026 fertig, Account freigegeben |
 | 5 | Januar-Belege nachtragen: zuerst Probelauf, dann schreiben | Liste geprüft |
 | 6 | **Parallelbetrieb:** zusätzliche Webhooks auf `cashctrl-prod`, OCR übergibt an beide | E15 umgesetzt |
 | 7 | Januar abschliessen und vergleichen | – |

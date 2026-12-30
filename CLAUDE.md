@@ -9,7 +9,7 @@ Single Vercel-deployed FastAPI app exposing webhook endpoints. Six webhook recei
 - `POST /api/moco-sync` — replicates Moco Activity create/update/delete into a *target* Moco account.
 - `POST /api/bexio-expense-sync` — turns a Moco `Purchase:create|update` webhook into a Bexio supplier bill (with attachment).
 - `POST /api/bexio-invoice-sync` — turns a Moco `Invoice:update` (status=sent) webhook into a Bexio customer invoice.
-- `POST /api/cashctrl-expense-sync` — turns a Moco `Purchase:create|update|delete` webhook into a CashCtrl purchase document and keeps it up to date. Built, but no webhook points at it yet (`specs/SPEC_cashctrl_sync.md`).
+- `POST /api/cashctrl-expense-sync` — turns a Moco `Purchase:create|update|delete` webhook into a CashCtrl purchase document and keeps it up to date. So far only a separate test deployment receives webhooks for it, not production (`specs/SPEC_cashctrl_sync.md`).
 - `POST /api/brevo-contact-sync` — turns a Moco `Contact:create|update` webhook into a Brevo contact (lookup → create-or-update → SMS → add-to-list).
 - `POST /api/supplier-invoice-ocr` — turns a Moco `Purchase:create` webhook (an email-imported draft) into a fully populated real Moco purchase by OCRing the attached PDF with Claude Vision and `POST /purchases`-ing a new entry tagged either `["OCR", "Auto"]` (fully resolved — released straight to `bexio-expense-sync`) or `["OCR", "Review pending"]` (held for a human), per `PurchaseReviewGate`. Already-paid card/POS receipts additionally get a Moco purchase payment registered so they don't show a phantom open balance.
 
