@@ -36,5 +36,24 @@ class CashCtrlLookupFailed(Exception):
     """An account, code, article, category or field is missing or ambiguous."""
 
 
+class CashCtrlAccountMissing(CashCtrlLookupFailed):
+    """An account Moco names doesn't exist in CashCtrl's chart of accounts.
+
+    Separate from its parent, because the fix is in the document (or the
+    chart of accounts), not in the setup of the organization.
+    """
+
+
+class NotTransferable(Exception):
+    """A document can't be booked as Moco describes it.
+
+    `reasons` are complete German sentences or phrases, one per problem.
+    """
+
+    def __init__(self, reasons: list[str]):
+        super().__init__("; ".join(reasons))
+        self.reasons = reasons
+
+
 class UnsupportedTax(Exception):
     """No CashCtrl tax code can be chosen with confidence for a line item."""

@@ -14,11 +14,18 @@ Things that differ from the other APIs in this repo:
     with a high limit and checked against the reported `total`; a silently
     truncated list would create duplicates.
   - Redirects are refused, so the API key never travels to another host.
+  - `order/list.json` without a fiscal period returns the current year plus
+    whatever is still open from the year before. Order searches therefore
+    always name the period.
+  - A timeout while reading the answer is raised as `URLError` (→ 502, Moco
+    retries). Whether a write went through is unknown then; the next run
+    finds the record by its number.
 
 There is deliberately no delete method: the sync never deletes in CashCtrl.
 """
 
 import base64
+import http.client
 import json
 import logging
 import re
@@ -26,10 +33,13 @@ import time
 from urllib import error as urlerror
 from urllib import parse as urlparse
 from urllib import request as urlrequest
+from xml.etree import ElementTree
 
 from api.cashctrl_errors import CashCtrlRateLimited, CashCtrlRejected
 
 logger = logging.getLogger("cashctrl_api")
+
+UPLOAD_HOST_SUFFIX = ".oraclecloud.com"
 
 
 class _NoRedirect(urlrequest.HTTPRedirectHandler):
@@ -100,11 +110,7 @@ class CashCtrlAPI:
                 if str(p.get("nr") or "").casefold() == nr.casefold()]
 
     def read_person(self, person_id: int) -> dict:
-        path = "person/read.json"
-        data = self._request(path, query={"id": person_id}).get("data")
-        if not isinstance(data, dict):
-            raise CashCtrlRejected(path, f"Person {person_id} nicht lesbar")
-        return data
+        return self._read("person/read.json", person_id, "Person")
 
     def create_person(self, fields: dict) -> int:
         return self._create("person/create.json", fields)
@@ -112,6 +118,96 @@ class CashCtrlAPI:
     def update_person(self, person_id: int, fields: dict) -> None:
         """Replaces the whole person: fields left out are cleared."""
         self._request("person/update.json", form={**fields, "id": person_id})
+
+    # --- orders ----------------------------------------------------------------
+
+    def list_fiscal_periods(self) -> list[dict]:
+        """Fiscal years with their `closedMonthIds` (`["2027-01"]`)."""
+        return self._list("fiscalperiod/list.json")
+
+    def find_orders(self, order_type: str, field: str, value: str,
+                    fiscal_period_id: int) -> list[dict]:
+        """Orders of one fiscal period whose `field` equals `value`.
+
+        `field` is `nr` or the technical name of a custom field. An order
+        that is still open also shows up in the following period, so callers
+        count by id.
+        """
+        condition = [{"field": field, "comparison": "eq", "value": value}]
+        found = self._list("order/list.json",
+                           {"type": order_type,
+                            "fiscalPeriodId": fiscal_period_id,
+                            "filter": json.dumps(condition)})
+        # Same reason as in find_persons_by_nr.
+        if field == "nr":
+            return [o for o in found
+                    if str(o.get("nr") or "").casefold() == value.casefold()]
+        return [o for o in found
+                if custom_values(o.get("custom")).get(field) == value]
+
+    def read_order(self, order_id: int) -> dict:
+        return self._read("order/read.json", order_id, "Beleg")
+
+    def create_order(self, fields: dict) -> int:
+        """CashCtrl accepts a number that is already taken, without warning."""
+        return self._create("order/create.json", fields)
+
+    def update_order(self, order_id: int, fields: dict) -> None:
+        """Replaces the whole order: fields left out are cleared."""
+        self._request("order/update.json", form={**fields, "id": order_id})
+
+    def update_order_status(self, order_id: int, status_id: int) -> None:
+        self._request("order/update_status.json",
+                      form={"ids": order_id, "statusId": status_id})
+
+    def read_order_document(self, order_id: int) -> dict:
+        """Recipient's address and bank account, payment reference."""
+        return self._read("order/document/read.json", order_id, "Dokument")
+
+    def update_order_document(self, order_id: int, fields: dict) -> None:
+        """Replaces the whole document: fields left out are cleared."""
+        self._request("order/document/update.json",
+                      form={**fields, "id": order_id})
+
+    def list_book_entries(self, order_id: int) -> list[dict]:
+        """Generated entries (one per item) and payments of one order."""
+        return self._list("order/bookentry/list.json", {"id": order_id})
+
+    def create_book_entry(self, order_id: int, fields: dict) -> int:
+        return self._create("order/bookentry/create.json",
+                            {**fields, "orderIds": order_id})
+
+    # --- files -----------------------------------------------------------------
+
+    def upload_file(self, name: str, mime_type: str, content: bytes) -> int:
+        """Upload a file and return its id.
+
+        It stays temporary, and CashCtrl drops it after four hours, unless
+        `set_order_attachments` puts it on an order.
+        """
+        path = "file/prepare.json"
+        answer = self._request(path, form={"files": [
+            {"name": name, "mimeType": mime_type, "size": len(content)}]})
+        prepared = answer.get("data")
+        if not isinstance(prepared, list) or len(prepared) != 1:
+            raise CashCtrlRejected(path, "unerwartete Antwort")
+        target = urlparse.urlsplit(prepared[0].get("writeUrl") or "")
+        if (target.scheme != "https" or not (target.hostname or "")
+                .endswith(UPLOAD_HOST_SUFFIX)):
+            raise CashCtrlRejected(path, "unerwartetes Upload-Ziel")
+        # The URL is pre-signed. No Authorization header: the API key must
+        # not reach the storage provider.
+        req = urlrequest.Request(prepared[0]["writeUrl"], data=content,
+                                 method="PUT",
+                                 headers={"Content-Type": mime_type})
+        self._send(path, req)
+        return prepared[0]["fileId"]
+
+    def set_order_attachments(self, order_id: int,
+                              file_ids: list[int]) -> None:
+        """Replaces the attachments: files left out are detached."""
+        self._request("order/update_attachments.json", form={
+            "id": order_id, "fileIds": ",".join(map(str, file_ids))})
 
     # --- transport -----------------------------------------------------------
 
@@ -125,6 +221,12 @@ class CashCtrlAPI:
         if total is not None and total != len(data):
             raise CashCtrlRejected(
                 path, f"nur {len(data)} von {total} Einträgen erhalten")
+        return data
+
+    def _read(self, path: str, record_id: int, label: str) -> dict:
+        data = self._request(path, query={"id": record_id}).get("data")
+        if not isinstance(data, dict):
+            raise CashCtrlRejected(path, f"{label} {record_id} nicht lesbar")
         return data
 
     def _create(self, path: str, fields: dict) -> int:
@@ -159,6 +261,14 @@ class CashCtrlAPI:
                 logger.warning("cashctrl: rate limited on %s, retrying in "
                                "%ss", path, wait)
                 self._sleep(wait)
+            except urlerror.URLError:
+                raise
+            except (OSError, http.client.HTTPException) as exc:
+                # Only failures while sending arrive as URLError. One while
+                # waiting for the answer would pass as an internal error,
+                # and Moco wouldn't retry.
+                raise urlerror.URLError(
+                    f"CashCtrl {path}: {type(exc).__name__}") from exc
         raise AssertionError("unreachable")
 
     @staticmethod
@@ -178,6 +288,24 @@ class CashCtrlAPI:
                        or answer.get("message") or "abgelehnt")
             raise CashCtrlRejected(path, message, errors)
         return answer
+
+
+def custom_values(xml: str | None) -> dict[str, str]:
+    """`<values><customField1>x</customField1></values>` as a dict."""
+    if not xml:
+        return {}
+    try:
+        root = ElementTree.fromstring(xml)
+    except ElementTree.ParseError as exc:
+        raise CashCtrlRejected("order", "eigene Felder nicht lesbar") from exc
+    return {e.tag: e.text or "" for e in root}
+
+
+def custom_xml(values: dict[str, str]) -> str:
+    root = ElementTree.Element("values")
+    for name, value in values.items():
+        ElementTree.SubElement(root, name).text = value
+    return ElementTree.tostring(root, encoding="unicode")
 
 
 def _error_text(error: dict) -> str:

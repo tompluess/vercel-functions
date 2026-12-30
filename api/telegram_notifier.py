@@ -29,9 +29,10 @@ class TelegramNotifier:
     HTTP_TIMEOUT_SECONDS = 10
     BASE_URL = "https://api.telegram.org"
 
-    def __init__(self, *, bot_token: str, chat_id: str):
+    def __init__(self, *, bot_token: str, chat_id: str, prefix: str = ""):
         self._send_url = f"{self.BASE_URL}/bot{bot_token}/sendMessage"
         self._chat_id = chat_id
+        self._prefix = prefix  # e.g. "[TEST] " for a test deployment
 
     def notify(self, text: str) -> bool:
         """POST a message to the configured chat. Best-effort.
@@ -41,7 +42,7 @@ class TelegramNotifier:
         must not have it masked (or a successful sync turned into a 500) by a
         notification hiccup.
         """
-        payload = {"chat_id": self._chat_id, "text": text}
+        payload = {"chat_id": self._chat_id, "text": self._prefix + text}
         data = json.dumps(payload).encode()
         req = urlrequest.Request(
             self._send_url, data=data, method="POST",

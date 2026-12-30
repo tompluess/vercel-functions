@@ -5,6 +5,7 @@ Vercel Functions entrypoint.
   POST /api/moco-sync             — Moco Activity webhook receiver (Moco -> Moco)
   POST /api/bexio-expense-sync    — Moco Purchase webhook receiver (Moco -> Bexio bill)
   POST /api/bexio-invoice-sync    — Moco Invoice webhook receiver (Moco -> Bexio invoice)
+  POST /api/cashctrl-expense-sync — Moco Purchase webhook receiver (Moco -> CashCtrl document)
   POST /api/brevo-contact-sync    — Moco Contact webhook receiver (Moco -> Brevo)
   POST /api/supplier-invoice-ocr  — Moco Purchase webhook receiver (PDF OCR -> Moco draft patch)
 
@@ -15,6 +16,7 @@ This file is intentionally thin: it parses the request, delegates auth to
 import json
 import logging
 import os
+from datetime import date
 from typing import Any
 from urllib import error as urlerror
 
@@ -28,9 +30,16 @@ from api.bexio_token_provider import BexioTokenProvider
 from api.kv_client import KVClient
 from api.brevo_api import BrevoAPI
 from api.brevo_contact_sync_service import BrevoContactSyncService
+from api.cashctrl_api import CashCtrlAPI
+from api.cashctrl_errors import CashCtrlLookupFailed, CashCtrlRejected
+from api.cashctrl_expense_sync_service import CashCtrlExpenseSyncService
+from api.cashctrl_id_resolver import CashCtrlIdResolver
+from api.cashctrl_order_writer import CashCtrlOrderWriter
+from api.cashctrl_person_service import CashCtrlPersonService
 from api.energy_credit_note_service import EnergyCreditNoteService
 from api.moco_api import MocoAPI
 from api.moco_category_resolver import MocoCategoryResolver
+from api.moco_feedback_service import MocoFeedbackService
 from api.moco_invoice_client import MocoInvoiceClient
 from api.moco_project_resolver import MocoProjectResolver
 from api.moco_purchase_client import MocoPurchaseClient
@@ -70,6 +79,17 @@ REQUIRED_ENV_BEXIO_SYNC = [
     "BEXIO_CLIENT_ID", "BEXIO_CLIENT_SECRET", "REDIS_URL",
     *REQUIRED_ENV_TELEGRAM,
 ]
+
+REQUIRED_ENV_CASHCTRL_SYNC = [
+    "MOCO_WEBHOOK_SECRET", "MOCO_SUBDOMAIN", "MOCO_API_KEY",
+    "CASHCTRL_SUBDOMAIN", "CASHCTRL_API_KEY", "CASHCTRL_SYNC_FROM_DATE",
+    "CASHCTRL_PRIVATE_ACCOUNT_MAP",
+    *REQUIRED_ENV_TELEGRAM,
+]
+
+# Ids of accounts, tax codes and categories, kept while the instance is warm.
+# One dict per organization; CashCtrlIdResolver expires the entries.
+_cashctrl_id_cache: dict[str, dict] = {}
 
 REQUIRED_ENV_BREVO_SYNC = [
     "MOCO_WEBHOOK_SECRET", "MOCO_SUBDOMAIN",
@@ -226,6 +246,19 @@ async def bexio_invoice_sync_webhook(request: Request) -> dict[str, Any]:
             telegram=notifier,
             test_tag_filter=_build_test_tag_filter(),
         ),
+    )
+
+
+@app.post("/api/cashctrl-expense-sync")
+async def cashctrl_expense_sync_webhook(request: Request) -> dict[str, Any]:
+    return await _handle_moco_dispatch_webhook(
+        request,
+        required_env=REQUIRED_ENV_CASHCTRL_SYNC,
+        expected_target="Purchase",
+        upstream_label="cashctrl",
+        handles_delete=True,
+        build_service=lambda cfg, notifier: _build_cashctrl_expense_sync(
+            cfg, notifier, by_api=_is_api_origin(request)),
     )
 
 
@@ -427,21 +460,25 @@ async def supplier_invoice_ocr_webhook(request: Request) -> dict[str, Any]:
 async def _handle_moco_dispatch_webhook(
     request: Request, *, required_env: list[str], expected_target: str,
     upstream_label: str, build_service, skip_api_updates: bool = False,
+    handles_delete: bool = False,
 ) -> dict[str, Any]:
     """Shared Moco-webhook → external-system dispatch pipeline.
 
-    The three webhooks-to-external endpoints (two Bexio, one Brevo) differ
-    only in (a) the required env vars, (b) the expected `x-moco-target`
-    header, (c) which service is constructed (via `build_service(cfg,
-    notifier)`), and (d) the error label surfaced on upstream failure.
-    Everything else — auth, parse, envelope handling, error mapping, and the
-    Telegram failure notification — is shared.
+    The webhooks-to-external endpoints (Bexio, CashCtrl, Brevo) differ only
+    in (a) the required env vars, (b) the expected `x-moco-target` header,
+    (c) which service is constructed (via `build_service(cfg, notifier)`),
+    and (d) the error label surfaced on upstream failure. Everything else —
+    auth, parse, envelope handling, error mapping, and the Telegram failure
+    notification — is shared.
 
     `skip_api_updates` ignores updates that were made through the Moco API
     rather than by a person. An integration writing labels or payments back
     to Moco would otherwise re-trigger the sync: Bexio refuses the second
     invoice (422 → Telegram), and a purchase update arriving while the first
     sync is still running can create the bill twice.
+
+    `handles_delete` passes `delete` events to the service's
+    `sync_deleted(body)`; Moco sends nothing but the id with them.
     """
     cfg = _require_env(required_env)
     raw = await _read_body(request)
@@ -453,7 +490,8 @@ async def _handle_moco_dispatch_webhook(
         logger.warning("rejecting: unexpected target=%s expected=%s event=%s",
                        target, expected_target, event)
         raise HTTPException(422, f"unexpected_target: {target}")
-    if event not in ("create", "update"):
+    events = ("create", "update") + (("delete",) if handles_delete else ())
+    if event not in events:
         logger.warning("rejecting: event_not_handled event=%s target=%s",
                        event, target)
         raise HTTPException(422, f"event_not_handled: {event}")
@@ -464,8 +502,7 @@ async def _handle_moco_dispatch_webhook(
     # webhook ships the entity at the top level. Support both shapes.
     body = parsed.get("body") if isinstance(parsed.get("body"), dict) else parsed
 
-    origin = (request.headers.get("x-moco-origin") or "").strip().casefold()
-    if skip_api_updates and event == "update" and origin == "api":
+    if skip_api_updates and event == "update" and _is_api_origin(request):
         logger.info("%s sync: skipped (update via Moco API) target=%s "
                     "source_id=%s", upstream_label, target, body.get("id"))
         return {"ok": True, "event": event, "skipped": "api_origin"}
@@ -473,7 +510,8 @@ async def _handle_moco_dispatch_webhook(
     notifier = _build_notifier(cfg)
     service = build_service(cfg, notifier)
     try:
-        result = service.sync(body)
+        result = (service.sync_deleted(body) if event == "delete"
+                  else service.sync(body))
     except urlerror.HTTPError as e:
         err_body = e.read().decode("utf-8", errors="replace")[:500]
         logger.error("%s API error: %s %s", upstream_label, e.code, err_body)
@@ -487,6 +525,12 @@ async def _handle_moco_dispatch_webhook(
         # ping, or a flapping upstream would spam the chat on every retry).
         logger.error("upstream unreachable: %s", e)
         raise HTTPException(502, "upstream_unreachable")
+    except (CashCtrlRejected, CashCtrlLookupFailed) as e:
+        # CashCtrl's HTTP 200 with `success: false`, or an organization that
+        # isn't set up as expected. Same class as a 4xx.
+        logger.error("cashctrl rejected: %s", e)
+        return _app_error(notifier, request, event, body,
+                          f"cashctrl_error: {e}")
     except Exception as e:
         logger.exception("Exception: %s, Error on request with payload=%s", e, body)
         return _app_error(notifier, request, event, body, f"internal_error: {e}")
@@ -505,10 +549,19 @@ def _require_env(keys: list[str]) -> dict[str, str]:
     return cfg
 
 
+def _is_api_origin(request: Request) -> bool:
+    """The change was made through the Moco API, not by a person."""
+    origin = request.headers.get("x-moco-origin") or ""
+    return origin.strip().casefold() == "api"
+
+
 def _build_notifier(cfg: dict[str, str]) -> TelegramNotifier:
+    # A deployment that only handles test records says so in every message.
+    mode = (os.environ.get("MOCO_TEST_TAG_FILTER") or "").strip().casefold()
     return TelegramNotifier(
         bot_token=cfg["TELEGRAM_BOT_TOKEN"],
         chat_id=cfg["TELEGRAM_CHAT_ID"],
+        prefix="[TEST] " if mode == MocoTestTagFilter.ONLY else "",
     )
 
 
@@ -533,6 +586,41 @@ def _build_bexio_api(cfg: dict[str, str]) -> BexioAPI:
         client_secret=cfg["BEXIO_CLIENT_SECRET"],
         kv=KVClient(url=cfg["REDIS_URL"]),
     ))
+
+
+def _build_cashctrl_expense_sync(
+    cfg: dict[str, str], notifier: TelegramNotifier, *, by_api: bool,
+) -> CashCtrlExpenseSyncService:
+    try:
+        sync_from = date.fromisoformat(cfg["CASHCTRL_SYNC_FROM_DATE"])
+        private_accounts = json.loads(cfg["CASHCTRL_PRIVATE_ACCOUNT_MAP"])
+        if not isinstance(private_accounts, dict):
+            raise ValueError("CASHCTRL_PRIVATE_ACCOUNT_MAP is not an object")
+        api = CashCtrlAPI(subdomain=cfg["CASHCTRL_SUBDOMAIN"],
+                          api_key=cfg["CASHCTRL_API_KEY"])
+    except ValueError as e:
+        logger.error("invalid CashCtrl configuration: %s", e)
+        raise HTTPException(500, "server_misconfigured")
+    ids = CashCtrlIdResolver(api, cache=_cashctrl_id_cache.setdefault(
+        cfg["CASHCTRL_SUBDOMAIN"], {}))
+    moco = MocoClient(subdomain=cfg["MOCO_SUBDOMAIN"],
+                      api_key=cfg["MOCO_API_KEY"])
+    return CashCtrlExpenseSyncService(
+        orders=CashCtrlOrderWriter(api=api, ids=ids),
+        persons=CashCtrlPersonService(api=api, ids=ids,
+                                      moco_subdomain=cfg["MOCO_SUBDOMAIN"]),
+        moco=moco,
+        purchases=MocoPurchaseClient(subdomain=cfg["MOCO_SUBDOMAIN"],
+                                     api_key=cfg["MOCO_API_KEY"]),
+        feedback=MocoFeedbackService(
+            moco=moco, telegram=notifier, subdomain=cfg["MOCO_SUBDOMAIN"],
+            record_type="Purchase", quiet=by_api),
+        cashctrl_url=f"https://{cfg['CASHCTRL_SUBDOMAIN']}.cashctrl.com/",
+        sync_from=sync_from,
+        private_accounts={str(k): str(v)
+                          for k, v in private_accounts.items()},
+        test_tag_filter=_build_test_tag_filter(),
+    )
 
 
 def _app_error(notifier: TelegramNotifier, request: Request, event: str,

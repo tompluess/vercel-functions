@@ -20,7 +20,7 @@ import time
 from dataclasses import dataclass
 
 from api.cashctrl_api import CashCtrlAPI
-from api.cashctrl_errors import CashCtrlLookupFailed
+from api.cashctrl_errors import CashCtrlAccountMissing, CashCtrlLookupFailed
 
 CACHE_SECONDS = 3600
 
@@ -37,13 +37,15 @@ class _OrderKind:
     category: str
     paid_status: str
     has_payment_order: bool
+    account: str
 
 
 _ORDER_KINDS = {
-    PURCHASE_INVOICE: _OrderKind("PURCHASE", "Rechnung", "Bezahlt", True),
+    PURCHASE_INVOICE: _OrderKind("PURCHASE", "Rechnung", "Bezahlt", True,
+                                 "2000"),
     PURCHASE_CREDIT_NOTE: _OrderKind("PURCHASE", "Gutschrift", "Erhalten",
-                                     False),
-    SALES_INVOICE: _OrderKind("SALES", "Rechnung", "Bezahlt", False),
+                                     False, "2000"),
+    SALES_INVOICE: _OrderKind("SALES", "Rechnung", "Bezahlt", False, "1100"),
 }
 
 
@@ -55,6 +57,8 @@ class OrderCategory:
     paid_status_id: int
     cancelled_status_id: int
     payment_ordered_status_id: int | None
+    order_type: str
+    account_id: int  # payables or receivables
 
 
 class CashCtrlIdResolver:
@@ -65,8 +69,25 @@ class CashCtrlIdResolver:
         self._clock = clock
 
     def account_id(self, number: str) -> int:
-        return self._active("accounts", self._api.list_accounts, "number",
-                            number, "Konto")["id"]
+        try:
+            return self._active("accounts", self._api.list_accounts,
+                                "number", number, "Konto")["id"]
+        except CashCtrlLookupFailed as exc:
+            raise CashCtrlAccountMissing(str(exc)) from exc
+
+    def account_number(self, account_id: int) -> str:
+        """Reverse lookup. Inactive accounts count: old orders use them."""
+        for attempt in range(2):
+            entries, from_cache = self._entries("accounts",
+                                                self._api.list_accounts)
+            for entry in entries:
+                if entry.get("id") == account_id:
+                    return str(entry["number"])
+            if not from_cache:
+                break
+            self._cache.pop("accounts", None)
+        raise CashCtrlLookupFailed(
+            f"Konto mit der Id {account_id} fehlt in CashCtrl")
 
     def tax_id(self, code: str) -> int:
         return self._active("taxes", self._api.list_taxes, "code", code,
@@ -121,6 +142,8 @@ class CashCtrlIdResolver:
             cancelled_status_id=_status(category, "Storniert", is_book=True,
                                         is_closed=True)["id"],
             payment_ordered_status_id=ordered["id"] if ordered else None,
+            order_type=spec.order_type,
+            account_id=self.account_id(spec.account),
         )
 
     # --- lookup ----------------------------------------------------------------

@@ -153,6 +153,26 @@ class MocoClient:
             raw = resp.read()
         return json.loads(raw) if raw else {}
 
+    def add_tags(self, record_type: str, record_id: int,
+                 tags: list[str]) -> None:
+        """PATCH /taggings/{type}/{id} — add labels, keep the others."""
+        self._change_tags("PATCH", record_type, record_id, tags)
+
+    def remove_tags(self, record_type: str, record_id: int,
+                    tags: list[str]) -> None:
+        """DELETE /taggings/{type}/{id} — remove just these labels."""
+        self._change_tags("DELETE", record_type, record_id, tags)
+
+    def _change_tags(self, method: str, record_type: str, record_id: int,
+                     tags: list[str]) -> None:
+        headers = {**self._auth_headers, "Content-Type": "application/json"}
+        req = urlrequest.Request(
+            f"{self._base_url}/taggings/{record_type}/{record_id}",
+            data=json.dumps({"tags": tags}).encode(),
+            method=method, headers=headers)
+        with urlrequest.urlopen(req, timeout=self.HTTP_TIMEOUT_SECONDS):
+            return
+
     def download_file(self, signed_url: str) -> bytes:
         """Download an attachment from Moco's signed `file_url`.
 

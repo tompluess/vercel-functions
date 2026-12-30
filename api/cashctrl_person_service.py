@@ -312,6 +312,12 @@ def person_number(company: dict) -> str:
             or _fallback_number(company))
 
 
+def person_numbers(company: dict) -> tuple[str, ...]:
+    """Every number the company's person may have in CashCtrl."""
+    return tuple(dict.fromkeys((person_number(company),
+                                _fallback_number(company))))
+
+
 def _fallback_number(company: dict) -> str:
     return f"MOCO-{company['id']}"
 

@@ -4,7 +4,7 @@ import copy
 
 import pytest
 
-from api.cashctrl_errors import CashCtrlLookupFailed
+from api.cashctrl_errors import CashCtrlAccountMissing, CashCtrlLookupFailed
 from api.cashctrl_id_resolver import (
     CACHE_SECONDS,
     PURCHASE_CREDIT_NOTE,
@@ -47,7 +47,9 @@ class FakeAPI:
     def __init__(self):
         self.calls = []
         self.accounts = [{"id": 1, "number": "4000"},
-                         {"id": 2, "number": "6500", "isInactive": True}]
+                         {"id": 2, "number": "6500", "isInactive": True},
+                         {"id": 9, "number": "2000"},
+                         {"id": 8, "number": "1100"}]
         self.order_categories = {"PURCHASE": copy.deepcopy(PURCHASE),
                                  "SALES": copy.deepcopy(SALES)}
 
@@ -98,6 +100,11 @@ def test_missing_inactive_or_ambiguous_fails(api, lookup, message):
         lookup(CashCtrlIdResolver(api))
 
 
+def test_missing_account_has_its_own_type(api):
+    with pytest.raises(CashCtrlAccountMissing):
+        CashCtrlIdResolver(api).account_id("9999")
+
+
 def test_order_categories(api):
     ids = CashCtrlIdResolver(api)
     invoice = ids.order_category(PURCHASE_INVOICE)
@@ -109,6 +116,22 @@ def test_order_categories(api):
     assert credit.payment_ordered_status_id is None
     # Same German name as the purchase category, but its own id.
     assert ids.order_category(SALES_INVOICE).id == 4
+    assert (invoice.order_type, invoice.account_id) == ("PURCHASE", 9)
+    assert ids.order_category(SALES_INVOICE).account_id == 8
+
+
+def test_account_number_finds_inactive_accounts(api):
+    ids = CashCtrlIdResolver(api)
+    assert ids.account_number(2) == "6500"
+    with pytest.raises(CashCtrlLookupFailed, match="Id 99"):
+        ids.account_number(99)
+
+
+def test_account_number_reads_again_if_the_cache_is_old(api):
+    cache = {}
+    CashCtrlIdResolver(api, cache=cache).account_id("4000")
+    api.accounts.append({"id": 3, "number": "4400"})
+    assert CashCtrlIdResolver(api, cache=cache).account_number(3) == "4400"
 
 
 @pytest.mark.parametrize("change", [
