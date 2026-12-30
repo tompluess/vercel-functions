@@ -377,7 +377,7 @@ Der Webhook enthält nur die Moco-Id, der Beleg wird über das Feld `moco-id` ge
 
 Gleiche Regeln wie bei Bexio: Symbol zuerst, Link zu Moco und CashCtrl, keine Meldung bei vorübergehenden Fehlern. Meldungen aus dem Testprojekt beginnen mit «[TEST]».
 
-CashCtrl dokumentiert keine Web-Adresse für einen einzelnen Beleg. Bis sie bekannt ist, führt der Link auf die Startseite der Organisation, dazu stehen Belegnummer und Id.
+Der Link öffnet den Beleg direkt: `https://<organisation>.cashctrl.com/#order/document?id=<id>`, gleich für Ausgaben und Rechnungen. CashCtrl dokumentiert diese Adresse nicht, sie stammt aus dem Browser.
 
 | Ereignis | Meldung |
 |---|---|

@@ -145,7 +145,8 @@ def test_new_purchase(world):
     assert order["attachments"] == [{"fileId": 1}]
     assert world.tags == ["CashCtrl"]
     assert len(world.moco.comments) == 1
-    assert "https://example.cashctrl.com/" in world.moco.comments[0]
+    assert world.moco.comments[0].endswith(
+        f"https://example.cashctrl.com/#order/document?id={order['id']}")
     assert world.telegram == []
 
 
@@ -251,6 +252,7 @@ def test_blocked_change_is_flagged_not_written(synced, prepare, message):
     assert synced.tags == ["CashCtrl prüfen"]
     assert message in synced.moco.comments[0]
     assert synced.telegram[0].startswith("⚠️ Ausgabe E270001")
+    assert f"/#order/document?id={synced.order['id']}" in synced.telegram[0]
     assert "Moco «Neu (T-1)», CashCtrl «Büromaterial (T-1)»" in (
         synced.telegram[0])
 
@@ -385,6 +387,8 @@ def test_later_of_two_parallel_runs_reports(world):
                                         "doppelt")
     assert f"Id {max(result['order_ids'])} in CashCtrl löschen" in (
         world.telegram[0])
+    for order_id in result["order_ids"]:
+        assert f"/#order/document?id={order_id}" in world.telegram[0]
 
 
 def test_earlier_of_two_parallel_runs_stays_silent(world):

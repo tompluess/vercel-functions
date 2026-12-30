@@ -27,6 +27,7 @@ from api.cashctrl_expense_mapper import (
     MappedExpense,
 )
 from api.cashctrl_id_resolver import PURCHASE_CREDIT_NOTE
+from api.cashctrl_order import order_url
 from api.cashctrl_order_writer import (
     CREATED,
     DUPLICATE,
@@ -219,7 +220,9 @@ class CashCtrlExpenseSyncService:
             title = (f"Ausgabe {nr}: Änderung ist nicht in CashCtrl übernommen"
                      if result.order_ids else
                      f"Ausgabe {nr} ist nicht in CashCtrl übernommen")
-            self._feedback.flag(purchase, title, result.reasons)
+            where = ([self._location(result.order_ids)] if result.order_ids
+                     else [])
+            self._feedback.flag(purchase, title, [*result.reasons, *where])
             return {**outcome, "reasons": result.reasons}
 
         # Known problems of the document come with every run until they are
@@ -267,9 +270,9 @@ class CashCtrlExpenseSyncService:
                 self._location(result.order_ids)], icon="❌")
 
     def _location(self, order_ids: list[int]) -> str:
-        """CashCtrl documents no web address for a single document."""
-        ids = ", ".join(map(str, order_ids))
-        return f"CashCtrl: {self._cashctrl_url} (Id {ids})"
+        # No comma between the links, it could end up as part of one.
+        return "CashCtrl: " + " und ".join(
+            order_url(self._cashctrl_url, order_id) for order_id in order_ids)
 
     # --- attachment ------------------------------------------------------------
 

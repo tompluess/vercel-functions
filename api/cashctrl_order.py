@@ -84,6 +84,12 @@ class CashCtrlOrder:
         return fields if wanted.iban else fields - {"iban"}
 
 
+def order_url(organization_url: str, order_id: int) -> str:
+    """The document in CashCtrl's web app, the same for purchases and sales.
+    Not documented by CashCtrl, taken from the browser's address bar."""
+    return f"{organization_url.rstrip('/')}/#order/document?id={order_id}"
+
+
 def money(value) -> str:
     return f"{Decimal(str(value)).quantize(Decimal('0.01'))}"
 
