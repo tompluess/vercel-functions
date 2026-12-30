@@ -166,6 +166,8 @@ Das ist dringend, weil sonst beide Belege in die nächste Zahlungsdatei kommen k
 | 401/403 von CashCtrl (Key oder Rechte) | 200 mit `ok: false` | ja, ❌ |
 | fachlich übersprungen | 200 mit `skipped` | je nach Fall, Kapitel 10 |
 
+**Wiederholungen von Moco** tragen den Zeitstempel des ersten Versuchs, der Abstand wächst (30.12.2026 beobachtet: 21 s, 35 s, 1, 2, 5 und 12 Minuten). Bis dahin lehnte die Prüfung alles ab, was älter als 5 Minuten war, die späteren Versuche gingen also verloren. Neu gelten Webhooks 24 Stunden, auf allen Endpunkten.
+
 Nach einem Timeout beim Schreiben ist offen, ob CashCtrl den Beleg angelegt hat. Der nächste Versuch findet ihn über die Nummer.
 
 ## 6. Wie lange Änderungen ankommen

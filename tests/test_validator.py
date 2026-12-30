@@ -2,6 +2,8 @@
 
 import time
 
+import pytest
+
 from api.moco_webhook_validator import MocoWebhookValidator
 
 
@@ -32,10 +34,14 @@ def test_timestamp_fresh_accepts_now():
     assert v.timestamp_fresh(str(int(time.time() * 1000))) is True
 
 
-def test_timestamp_fresh_rejects_old_timestamp():
-    v = make_validator()
-    too_old = int(time.time() * 1000) - 10 * 60 * 1000
-    assert v.timestamp_fresh(str(too_old)) is False
+@pytest.mark.parametrize("age_seconds, fresh", [
+    (20 * 60, True),         # one of Moco's later retries
+    (24 * 3600 - 60, True), (24 * 3600 + 60, False),
+    (-240, True), (-360, False),  # Moco's clock ahead of ours
+])
+def test_timestamp_fresh_window(age_seconds, fresh):
+    sent = int((time.time() - age_seconds) * 1000)
+    assert make_validator().timestamp_fresh(str(sent)) is fresh
 
 
 def test_timestamp_fresh_rejects_non_numeric():
