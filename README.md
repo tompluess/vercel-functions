@@ -206,7 +206,7 @@ The Telegram send is best-effort: it never masks or changes the HTTP response Mo
 - Python 3.12+, FastAPI
 - [Vercel Fluid Compute](https://vercel.com/docs/fluid-compute) (Python runtime)
 - Pytest with patched `urlopen` — tests touch no network
-- GitHub Actions CI on push to `main` and on pull requests
+- GitHub Actions CI on push to `main` and on pull requests: tests, and [gitleaks](https://github.com/gitleaks/gitleaks) against committed secrets
 
 ## Development
 
@@ -214,6 +214,12 @@ The Telegram send is best-effort: it never masks or changes the HTTP response Mo
 python3 -m venv .venv
 .venv/bin/pip install -e ".[dev]"
 .venv/bin/pytest -v
+```
+
+Optional: check staged changes for secrets before committing (`brew install gitleaks`). Rules live in `.gitleaks.toml`; CI scans the whole history of the branch.
+
+```bash
+gitleaks git --staged --redact --verbose
 ```
 
 ## Deploy
