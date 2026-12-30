@@ -1,0 +1,13 @@
+title = "vercel-functions"
+
+[extend]
+useDefault = true
+
+# Not covered by the default rules. REDIS_URL gives access to the Bexio
+# refresh token. The minimum length skips placeholders like `:pw@`.
+[[rules]]
+id = "redis-url-password"
+description = "Redis connection string with a password"
+regex = '''rediss?://[^:@/\s"'`]*:([^@/\s"'`]{20,})@'''
+secretGroup = 1
+keywords = ["redis://", "rediss://"]
