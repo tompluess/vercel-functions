@@ -50,34 +50,6 @@ VAT_EXEMPT_TAX_CODE = "VSF"
 REVERSE_CHARGE_TAX_CODE_MATERIAL = "BZM81"
 REVERSE_CHARGE_TAX_CODE_OPERATING = "BZB81"
 
-# Default revenue account for invoices when no project label matches.
-DEFAULT_REVENUE_ACCOUNT_NO = "3210"
-
-# Labels → revenue account mapping for invoices (replicates the n8n
-# "Evaluate Profit Account" JS node). Iteration order matters: a later label
-# wins, so order from least- to most-specific.
-INVOICE_REVENUE_ACCOUNT_BY_LABEL: list[tuple[str, str]] = [
-    ("Zins", "6961"),
-    ("Stromproduktion", "3010"),
-    ("Solarstrom", "3010"),
-    ("ZEV", "3030"),
-    ("Eigenverbrauch", "3020"),
-    ("SDL", "3050"),
-    ("Systemdienstleistung", "3050"),
-    ("Auftrag", "3210"),
-    ("AC-Elektro", "3220"),
-    ("AC", "3220"),
-    ("Elektro", "3220"),
-    ("Dienstleistung", "3400"),
-    ("Beratung", "3400"),
-    ("Personalverleih", "3480"),
-    ("Wartung", "3450"),
-    ("Service", "3450"),
-    ("Service und Wartung", "3450"),
-    ("Energie-Management", "3410"),
-    ("Material-Handel", "3200"),
-]
-
 
 def manual_bank_account_id(moco_user_firstname: str | None) -> int:
     """Resolve the Bexio bank_account_id used for MANUAL (non-IBAN) bills
@@ -126,14 +98,3 @@ def outgoing_payment_sender() -> dict | None:
         return json.loads(raw)
     except json.JSONDecodeError:
         return None
-
-
-def resolve_revenue_account_no(project_labels: list[str]) -> str:
-    """Mirror of the n8n "Evaluate Profit Account" JS node — iterates the
-    mapping in order, so later matches win over earlier ones (matches n8n's
-    sequential `if` chain)."""
-    chosen = DEFAULT_REVENUE_ACCOUNT_NO
-    for label, account_no in INVOICE_REVENUE_ACCOUNT_BY_LABEL:
-        if label in project_labels:
-            chosen = account_no
-    return chosen

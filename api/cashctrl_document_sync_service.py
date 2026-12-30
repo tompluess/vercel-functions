@@ -14,7 +14,6 @@ See `specs/SPEC_cashctrl_sync.md`.
 """
 
 import logging
-import re
 import time
 from datetime import date
 from decimal import Decimal
@@ -25,7 +24,7 @@ from api.cashctrl_errors import (
     CashCtrlRejected,
     NotTransferable,
 )
-from api.cashctrl_order import CashCtrlOrder, order_url
+from api.cashctrl_order import CashCtrlOrder, file_stem, order_url
 from api.cashctrl_order_writer import (
     CREATED,
     DUPLICATE,
@@ -61,6 +60,7 @@ class CashCtrlDocumentSyncService:
     PERSON_ROLE: str
     ORDER_TYPE: str      # CashCtrl's name
     DUPLICATE_RISK: str  # what goes wrong while there are two documents
+    REPLACES_FILE = False  # see `OrderRequest`
 
     def __init__(self, *, orders: CashCtrlOrderWriter,
                  persons: CashCtrlPersonService, moco: MocoClient,
@@ -106,10 +106,6 @@ class CashCtrlDocumentSyncService:
                   result: OrderResult) -> list[str]:
         """Attachment and payments. Returns German problems."""
         raise NotImplementedError
-
-    def _outdated_file_prefix(self, record: dict) -> str | None:
-        """See `OrderRequest.outdated_file_prefix`."""
-        return None
 
     # --- sync ------------------------------------------------------------------
 
@@ -231,8 +227,8 @@ class CashCtrlDocumentSyncService:
                                       and not has_tag(record, LABEL_CHECK)
                                       and self._is_complete(record, entry)),
             person_numbers=person_numbers(company),
-            may_create=not (self._by_api and _was_reported(record)),
-            outdated_file_prefix=self._outdated_file_prefix(record))
+            may_create=not (self._by_api and was_reported(record)),
+            replaces_file=self.REPLACES_FILE)
 
     def _follow_up(self, record: dict, company: dict, mapped,
                    result: OrderResult) -> dict:
@@ -286,18 +282,17 @@ class CashCtrlDocumentSyncService:
             order_url(self._cashctrl_url, order_id) for order_id in order_ids)
 
 
-def _was_reported(record: dict) -> bool:
+def was_reported(record: dict) -> bool:
     return has_tag(record, LABEL_OK) or has_tag(record, LABEL_CHECK)
 
 
 def is_first_report(record: dict, result: OrderResult) -> bool:
     """Is this the first time the sync has something to say about it?"""
-    return result.action == CREATED or not _was_reported(record)
+    return result.action == CREATED or not was_reported(record)
 
 
 def file_name(record: dict, company: dict, extension: str) -> str:
-    name = re.sub(r"[^\w .&-]", " ",
-                  f"{record['identifier']} {company.get('name') or ''}")
+    name = file_stem(f"{record['identifier']} {company.get('name') or ''}")
     return f"{name[:FILE_NAME_MAX_CHARS].strip()}.{extension}"
 
 

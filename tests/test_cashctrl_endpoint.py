@@ -1,4 +1,4 @@
-"""End-to-end tests for /api/cashctrl-expense-sync: signature, wiring, events
+"""End-to-end tests for the CashCtrl endpoints: signature, wiring, events
 and error mapping. CashCtrl is the in-memory fake, Moco and Telegram are
 stubbed at urlopen. All data is made up."""
 
@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient
 
 import api.index as index
 from api.cashctrl_errors import CashCtrlRejected
-from tests.cashctrl_data import company, purchase
+from tests.cashctrl_data import company, customer, invoice, project, purchase
 from tests.cashctrl_fake import FakeCashCtrl
 from tests.conftest import FakeUrlopenResponse, signed_headers
 
@@ -26,6 +26,7 @@ def state(set_env, monkeypatch):
         monkeypatch.setenv(name, value)
     fake = FakeCashCtrl()
     state = {"cashctrl": fake, "purchase": purchase(), "calls": [],
+             "invoice": invoice(), "company": company(),
              "comments": []}
 
     def build(*, subdomain, api_key):
@@ -37,8 +38,14 @@ def state(set_env, monkeypatch):
         state["calls"].append((req.get_method(), req.full_url, payload))
         if "/purchases/900" in req.full_url:
             return FakeUrlopenResponse(json.dumps(state["purchase"]).encode())
+        if "/invoices/700" in req.full_url:
+            return FakeUrlopenResponse(
+                b"%PDF-1.4" if req.full_url.endswith(".pdf")
+                else json.dumps(state["invoice"]).encode())
+        if "/projects/5" in req.full_url:
+            return FakeUrlopenResponse(json.dumps(project("Wartung")).encode())
         if "/companies/42" in req.full_url:
-            return FakeUrlopenResponse(json.dumps(company()).encode())
+            return FakeUrlopenResponse(json.dumps(state["company"]).encode())
         if "/comments" in req.full_url:
             if payload:
                 state["comments"].append({
@@ -60,6 +67,15 @@ def post(event="create", target="Purchase", body=None, **headers):
     raw = json.dumps(body or {"id": 900}).encode()
     return TestClient(index.app).post(
         "/api/cashctrl-expense-sync", content=raw,
+        headers={**signed_headers(raw, event=event, target=target),
+                 **headers})
+
+
+def post_invoice(state, event="update", target="Invoice", **headers):
+    state["company"] = customer()
+    raw = json.dumps({"id": 700}).encode()
+    return TestClient(index.app).post(
+        "/api/cashctrl-invoice-sync", content=raw,
         headers={**signed_headers(raw, event=event, target=target),
                  **headers})
 
@@ -151,3 +167,33 @@ def test_misconfiguration_fails_before_any_call(state, monkeypatch, name,
 
 def test_invalid_signature(state):
     assert post(**{"x-moco-signature": "0"}).status_code == 401
+
+
+# --- invoices ------------------------------------------------------------------
+
+def test_invoice(state, monkeypatch):
+    monkeypatch.delenv("CASHCTRL_PRIVATE_ACCOUNT_MAP")  # expenses only
+    assert post_invoice(state).json()["action"] == "created"
+    order, = state["cashctrl"].orders.values()
+    assert (order["nr"], len(order["attachments"])) == ("R270001", 1)
+    assert [p for method, url, p in state["calls"]
+            if method == "PATCH" and url.endswith("/taggings/Invoice/700")
+            ] == [{"tags": ["CashCtrl"]}]
+    assert telegram(state) == []
+    assert post_invoice(state, event="delete").json()["action"] == (
+        "deleted_in_moco")
+
+
+def test_excluded_customers(state, monkeypatch):
+    monkeypatch.setenv("CASHCTRL_EXCLUDED_CUSTOMER_IDS", "7, 42")
+    assert post_invoice(state).json()["skipped"] == "excluded_customer"
+
+
+def test_invalid_excluded_customers(state, monkeypatch):
+    monkeypatch.setenv("CASHCTRL_EXCLUDED_CUSTOMER_IDS", "Muster AG")
+    assert post_invoice(state).status_code == 500
+    assert state["calls"] == []
+
+
+def test_invoice_endpoint_takes_no_purchases(state):
+    assert post_invoice(state, target="Purchase").status_code == 422

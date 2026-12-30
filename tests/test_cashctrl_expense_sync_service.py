@@ -161,7 +161,7 @@ def test_new_purchase(world):
     assert "<customField1>900</customField1>" in order["custom"]
     assert world.cc.files == [("E270001 Muster AG  Lieferant.pdf",
                                "application/pdf", b"%PDF-1.4")]
-    assert order["attachments"] == [{"fileId": 1}]
+    assert [a["fileId"] for a in order["attachments"]] == [1]
     assert world.tags == ["CashCtrl"]
     assert len(world.moco.comments) == 1
     assert world.moco.comments[0].endswith(
@@ -222,7 +222,7 @@ def test_change_is_carried_over_and_keeps_what_moco_does_not_know(synced):
     assert order["notes"].endswith("von Hand")
     assert order["responsiblePersonId"] == 5
     assert "<customField9>x</customField9>" in order["custom"]
-    assert order["attachments"] == [{"fileId": 1}]
+    assert [a["fileId"] for a in order["attachments"]] == [1]
     assert synced.moco.comments == synced.telegram == []
     synced.clear()
     assert synced.sync()["action"] == "settled"

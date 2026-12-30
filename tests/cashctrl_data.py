@@ -29,3 +29,28 @@ def company(**changes):
             "address": "Musterstrasse 1\n8000 Zürich", "country_code": "CH",
             "email": "info@example.com", "phone": "", "vat_identifier": None,
             "iban": None, **changes}
+
+
+def invoice_item(title="Montage", net=100.0, **changes):
+    return {"id": 1, "type": "item", "title": title, "net_total": net,
+            "optional": False, **changes}
+
+
+def invoice(**changes):
+    return {"id": 700, "identifier": "R270001", "title": "Wartung 2027",
+            "date": "2027-01-15", "due_date": "2027-02-14", "status": "sent",
+            "customer_id": 42, "project_id": 5, "currency": "CHF",
+            "tax": 8.1, "vat": {"tax": 8.1, "reverse_charge": False,
+                                "intra_eu": False},
+            "net_total": 100.0, "gross_total": 108.1, "discount": 0.0,
+            "creditor_reference": "RF18539007547034", "tags": [],
+            "reversal": False, "reversed": False, "reversed_invoice_id": None,
+            "reversal_invoice_id": None, "items": [invoice_item()], **changes}
+
+
+def customer(**changes):
+    return company(identifier="K-10", name="Muster AG", **changes)
+
+
+def project(*labels):
+    return {"id": 5, "name": "Musterprojekt", "labels": list(labels)}

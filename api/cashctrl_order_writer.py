@@ -35,6 +35,7 @@ from api.cashctrl_order import (
     OrderLine,
     build_notes,
     describe_differences,
+    file_stem,
     money,
     one_line,
     payment_differs,
@@ -80,9 +81,9 @@ class OrderRequest:
     `may_create` is False if the document was there before and nobody changed
     the record in Moco: then it was deleted in CashCtrl, probably on purpose.
 
-    An update detaches files whose name starts with `outdated_file_prefix`,
-    in the same write that changes the document. If the run stops before the
-    new one is attached, the next run sees that it's missing."""
+    With `replaces_file`, an update detaches the document's own file (see
+    `file_stem`) in the same write that changes the document. If the run stops
+    before the new one is attached, the next run sees that it's missing."""
     order: CashCtrlOrder
     moco_id: int
     moco_url: str
@@ -90,7 +91,7 @@ class OrderRequest:
     is_settled: Callable[[dict], bool]
     person_numbers: tuple[str, ...] = ()
     may_create: bool = True
-    outdated_file_prefix: str | None = None
+    replaces_file: bool = False
 
 
 @dataclass
@@ -273,7 +274,7 @@ class CashCtrlOrderWriter:
 
         person = request.ensure_person()
         self._write(request, stored, category, person.id,
-                    detach_prefix=request.outdated_file_prefix)
+                    detach_file=request.replaces_file)
         logger.info("cashctrl: updated order id=%s nr=%s fields=%s", order_id,
                     wanted.nr, sorted(differing))
         result = OrderResult(UPDATED, [order_id], changed=differing)
@@ -334,6 +335,9 @@ class CashCtrlOrderWriter:
                     "unitPrice": line.amount}
             if line.tax_code:
                 item["taxId"] = self._ids.tax_id(line.tax_code)
+            if line.article_nr:
+                item["inventoryId"] = self._ids.article_id(line.article_nr)
+                item["articleNr"] = line.article_nr
             items.append(item)
         return {"categoryId": category.id, "nr": order.nr, "date": order.date,
                 "dueDays": order.due_days, "description": order.description,
@@ -343,11 +347,11 @@ class CashCtrlOrderWriter:
 
     def _write(self, request: OrderRequest, stored: _Stored,
                category: OrderCategory, person_id: int, *,
-               detach_prefix: str | None = None) -> None:
+               detach_file: bool = False) -> None:
         record = stored.record
         files = [a for a in record.get("attachments") or []
-                 if not (detach_prefix and str(a.get("name") or "").startswith(
-                     detach_prefix))]
+                 if not (detach_file and has_own_file({"attachments": [a]},
+                                                      stored.order.nr))]
         fields = {
             **{k: record.get(k) for k in _KEPT_FIELDS},
             **self._fields(request, category, stored.manual_notes,
@@ -545,6 +549,11 @@ def _by_id(orders: list[dict]) -> list[dict]:
 def _items(record: dict) -> list[dict]:
     return [i for i in record.get("items") or []
             if i.get("type", "ARTICLE") == "ARTICLE"]
+
+
+def has_own_file(record: dict, nr: str) -> bool:
+    return any(str(a.get("name") or "").startswith(file_stem(nr))
+               for a in record.get("attachments") or [])
 
 
 def _has_payment(record: dict) -> bool:

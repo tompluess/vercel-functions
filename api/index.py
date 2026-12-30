@@ -6,6 +6,7 @@ Vercel Functions entrypoint.
   POST /api/bexio-expense-sync    — Moco Purchase webhook receiver (Moco -> Bexio bill)
   POST /api/bexio-invoice-sync    — Moco Invoice webhook receiver (Moco -> Bexio invoice)
   POST /api/cashctrl-expense-sync — Moco Purchase webhook receiver (Moco -> CashCtrl document)
+  POST /api/cashctrl-invoice-sync — Moco Invoice webhook receiver (Moco -> CashCtrl document)
   POST /api/brevo-contact-sync    — Moco Contact webhook receiver (Moco -> Brevo)
   POST /api/supplier-invoice-ocr  — Moco Purchase webhook receiver (PDF OCR -> Moco draft patch)
 
@@ -34,6 +35,7 @@ from api.cashctrl_api import CashCtrlAPI
 from api.cashctrl_errors import CashCtrlLookupFailed, CashCtrlRejected
 from api.cashctrl_expense_sync_service import CashCtrlExpenseSyncService
 from api.cashctrl_id_resolver import CashCtrlIdResolver
+from api.cashctrl_invoice_sync_service import CashCtrlInvoiceSyncService
 from api.cashctrl_order_writer import CashCtrlOrderWriter
 from api.cashctrl_person_service import CashCtrlPersonService
 from api.energy_credit_note_service import EnergyCreditNoteService
@@ -83,7 +85,6 @@ REQUIRED_ENV_BEXIO_SYNC = [
 REQUIRED_ENV_CASHCTRL_SYNC = [
     "MOCO_WEBHOOK_SECRET", "MOCO_SUBDOMAIN", "MOCO_API_KEY",
     "CASHCTRL_SUBDOMAIN", "CASHCTRL_API_KEY", "CASHCTRL_SYNC_FROM_DATE",
-    "CASHCTRL_PRIVATE_ACCOUNT_MAP",
     *REQUIRED_ENV_TELEGRAM,
 ]
 
@@ -253,11 +254,25 @@ async def bexio_invoice_sync_webhook(request: Request) -> dict[str, Any]:
 async def cashctrl_expense_sync_webhook(request: Request) -> dict[str, Any]:
     return await _handle_moco_dispatch_webhook(
         request,
-        required_env=REQUIRED_ENV_CASHCTRL_SYNC,
+        required_env=[*REQUIRED_ENV_CASHCTRL_SYNC,
+                      "CASHCTRL_PRIVATE_ACCOUNT_MAP"],
         expected_target="Purchase",
         upstream_label="cashctrl",
         handles_delete=True,
         build_service=lambda cfg, notifier: _build_cashctrl_expense_sync(
+            cfg, notifier, by_api=_is_api_origin(request)),
+    )
+
+
+@app.post("/api/cashctrl-invoice-sync")
+async def cashctrl_invoice_sync_webhook(request: Request) -> dict[str, Any]:
+    return await _handle_moco_dispatch_webhook(
+        request,
+        required_env=REQUIRED_ENV_CASHCTRL_SYNC,
+        expected_target="Invoice",
+        upstream_label="cashctrl",
+        handles_delete=True,
+        build_service=lambda cfg, notifier: _build_cashctrl_invoice_sync(
             cfg, notifier, by_api=_is_api_origin(request)),
     )
 
@@ -592,10 +607,43 @@ def _build_cashctrl_expense_sync(
     cfg: dict[str, str], notifier: TelegramNotifier, *, by_api: bool,
 ) -> CashCtrlExpenseSyncService:
     try:
-        sync_from = date.fromisoformat(cfg["CASHCTRL_SYNC_FROM_DATE"])
         private_accounts = json.loads(cfg["CASHCTRL_PRIVATE_ACCOUNT_MAP"])
         if not isinstance(private_accounts, dict):
-            raise ValueError("CASHCTRL_PRIVATE_ACCOUNT_MAP is not an object")
+            raise ValueError("not an object")
+    except ValueError as e:
+        logger.error("invalid CASHCTRL_PRIVATE_ACCOUNT_MAP: %s", e)
+        raise HTTPException(500, "server_misconfigured")
+    return CashCtrlExpenseSyncService(
+        purchases=MocoPurchaseClient(subdomain=cfg["MOCO_SUBDOMAIN"],
+                                     api_key=cfg["MOCO_API_KEY"]),
+        private_accounts={str(k): str(v)
+                          for k, v in private_accounts.items()},
+        **_cashctrl_collaborators(cfg, notifier, "Purchase"), by_api=by_api,
+    )
+
+
+def _build_cashctrl_invoice_sync(
+    cfg: dict[str, str], notifier: TelegramNotifier, *, by_api: bool,
+) -> CashCtrlInvoiceSyncService:
+    raw = os.environ.get("CASHCTRL_EXCLUDED_CUSTOMER_IDS", "")
+    try:
+        excluded = frozenset(int(i) for i in raw.split(",") if i.strip())
+    except ValueError as e:
+        logger.error("invalid CASHCTRL_EXCLUDED_CUSTOMER_IDS: %s", e)
+        raise HTTPException(500, "server_misconfigured")
+    return CashCtrlInvoiceSyncService(
+        invoices=MocoInvoiceClient(subdomain=cfg["MOCO_SUBDOMAIN"],
+                                   api_key=cfg["MOCO_API_KEY"]),
+        excluded_customer_ids=excluded,
+        **_cashctrl_collaborators(cfg, notifier, "Invoice"), by_api=by_api,
+    )
+
+
+def _cashctrl_collaborators(cfg: dict[str, str], notifier: TelegramNotifier,
+                            record_type: str) -> dict[str, Any]:
+    """What both CashCtrl syncs need, see `CashCtrlDocumentSyncService`."""
+    try:
+        sync_from = date.fromisoformat(cfg["CASHCTRL_SYNC_FROM_DATE"])
         api = CashCtrlAPI(subdomain=cfg["CASHCTRL_SUBDOMAIN"],
                           api_key=cfg["CASHCTRL_API_KEY"])
     except ValueError as e:
@@ -605,23 +653,18 @@ def _build_cashctrl_expense_sync(
         cfg["CASHCTRL_SUBDOMAIN"], {}))
     moco = MocoClient(subdomain=cfg["MOCO_SUBDOMAIN"],
                       api_key=cfg["MOCO_API_KEY"])
-    return CashCtrlExpenseSyncService(
-        orders=CashCtrlOrderWriter(api=api, ids=ids),
-        persons=CashCtrlPersonService(api=api, ids=ids,
-                                      moco_subdomain=cfg["MOCO_SUBDOMAIN"]),
-        moco=moco,
-        purchases=MocoPurchaseClient(subdomain=cfg["MOCO_SUBDOMAIN"],
-                                     api_key=cfg["MOCO_API_KEY"]),
-        feedback=MocoFeedbackService(
+    return {
+        "orders": CashCtrlOrderWriter(api=api, ids=ids),
+        "persons": CashCtrlPersonService(
+            api=api, ids=ids, moco_subdomain=cfg["MOCO_SUBDOMAIN"]),
+        "moco": moco,
+        "feedback": MocoFeedbackService(
             moco=moco, telegram=notifier, subdomain=cfg["MOCO_SUBDOMAIN"],
-            record_type="Purchase"),
-        cashctrl_url=f"https://{cfg['CASHCTRL_SUBDOMAIN']}.cashctrl.com/",
-        sync_from=sync_from,
-        private_accounts={str(k): str(v)
-                          for k, v in private_accounts.items()},
-        by_api=by_api,
-        test_tag_filter=_build_test_tag_filter(),
-    )
+            record_type=record_type),
+        "cashctrl_url": f"https://{cfg['CASHCTRL_SUBDOMAIN']}.cashctrl.com/",
+        "sync_from": sync_from,
+        "test_tag_filter": _build_test_tag_filter(),
+    }
 
 
 def _app_error(notifier: TelegramNotifier, request: Request, event: str,

@@ -1,7 +1,8 @@
-"""MocoInvoiceClient — create Moco sales invoices + attachments.
+"""MocoInvoiceClient — read and create Moco sales invoices + attachments.
 
-Used by `EnergyCreditNoteService` to turn a billed project expense (created
-via `MocoClient.create_project_expense`) into a real Moco invoice. Kept
+`EnergyCreditNoteService` turns a billed project expense (created via
+`MocoClient.create_project_expense`) into a real Moco invoice; the CashCtrl
+invoice sync reads invoices and their PDFs. Kept
 separate from `MocoClient` (one-class-per-file, CLAUDE.md) since invoice
 creation is its own endpoint family (`/invoices`) distinct from the
 project/company/comment endpoints `MocoClient` owns.
@@ -9,6 +10,8 @@ project/company/comment endpoints `MocoClient` owns.
 Endpoints used (confirmed against the Moco OpenAPI spec,
 docs.mocoapp.com/api/docs/v1/openapi.json):
   - GET  /api/v1/vat_code_sales               — VAT codes valid on invoice items
+  - GET  /api/v1/invoices/{id}                — one invoice with its items
+  - GET  /api/v1/invoices/{id}.pdf            — the invoice as sent
   - POST /api/v1/invoices                     — create an invoice
   - POST /api/v1/invoices/{id}/attachments    — attach a file (base64, JSON body)
 
@@ -45,6 +48,19 @@ class MocoInvoiceClient:
         with urlrequest.urlopen(req, timeout=self.HTTP_TIMEOUT_SECONDS) as resp:
             data = json.loads(resp.read())
         return data if isinstance(data, list) else []
+
+    def get_invoice(self, invoice_id: int) -> dict:
+        """GET /invoices/{id} — unlike the list, this includes `items`."""
+        return json.loads(self._get(f"invoices/{invoice_id}"))
+
+    def download_pdf(self, invoice_id: int) -> bytes:
+        return self._get(f"invoices/{invoice_id}.pdf")
+
+    def _get(self, path: str) -> bytes:
+        req = urlrequest.Request(f"{self._base_url}/{path}",
+                                 headers=self._auth_headers)
+        with urlrequest.urlopen(req, timeout=self.HTTP_TIMEOUT_SECONDS) as resp:
+            return resp.read()
 
     def create_invoice(self, payload: dict) -> dict:
         """POST /invoices — create a new invoice.

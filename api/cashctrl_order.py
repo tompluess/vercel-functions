@@ -16,8 +16,11 @@ import hashlib
 import html
 import json
 import re
-from dataclasses import astuple, dataclass, replace
+from dataclasses import astuple, dataclass, field, replace
+from datetime import date
 from decimal import Decimal
+
+from api.cashctrl_id_resolver import SALES_INVOICE
 
 # Part of every checksum. If the shape or its formatting ever changes, all
 # stored checksums stop matching and every document looks corrected by hand;
@@ -37,6 +40,12 @@ _LABELS = {"kind": "Belegart", "nr": "Belegnummer", "date": "Datum",
 
 
 _PAYMENT_FIELDS = {"kind", "person_nr", "reference", "iban"}
+# Customers pay on their own; the reference in CashCtrl moves no money.
+_SALES_PAYMENT_FIELDS = {"kind", "person_nr"}
+
+DESCRIPTION_MAX_CHARS = 200
+LINE_NAME_MAX_CHARS = 200
+CURRENCY = "CHF"
 
 
 @dataclass(frozen=True)
@@ -45,6 +54,9 @@ class OrderLine:
     name: str
     amount: str  # gross, always "12.30"
     tax_code: str = ""
+    # Follows from the account and only serves CashCtrl's statistics, so it
+    # counts neither as a change in Moco nor as a correction by hand.
+    article_nr: str = field(default="", compare=False)
 
 
 @dataclass(frozen=True)
@@ -68,7 +80,11 @@ class CashCtrlOrder:
 
     @property
     def fingerprint(self) -> str:
-        text = json.dumps(astuple(self), ensure_ascii=False)
+        # `article_nr` is the last field of a line.
+        shape = [[line[:-1] for line in value] if name == "lines" else value
+                 for name, value in zip(self.__dataclass_fields__,
+                                        astuple(self))]
+        text = json.dumps(shape, ensure_ascii=False)
         digest = hashlib.sha256(text.encode()).hexdigest()[:16]
         return f"{FINGERPRINT_VERSION}-{digest}"
 
@@ -90,7 +106,9 @@ class CashCtrlOrder:
 def payment_differs(wanted: CashCtrlOrder, current: CashCtrlOrder) -> bool:
     """Money would go to someone else, or a wrong amount. Unlike an account
     or a tax code, that is never the accountant's business alone."""
-    return (bool(current.differing_fields(wanted) & _PAYMENT_FIELDS)
+    fields = (_SALES_PAYMENT_FIELDS if wanted.kind == SALES_INVOICE
+              else _PAYMENT_FIELDS)
+    return (bool(current.differing_fields(wanted) & fields)
             or current.total != wanted.total)
 
 
@@ -104,9 +122,23 @@ def money(value) -> str:
     return f"{Decimal(str(value)).quantize(Decimal('0.01'))}"
 
 
+def file_stem(nr: str) -> str:
+    """How the name of a document's own file starts."""
+    return re.sub(r"[^\w .&-]", " ", nr).strip()
+
+
 def one_line(value) -> str:
     """Collapsed whitespace, so both systems hold exactly the same text."""
     return " ".join(str(value or "").split())
+
+
+def due_days(record: dict) -> int:
+    """Payment term of a Moco purchase or invoice."""
+    if not record.get("due_date"):
+        return 0
+    days = (date.fromisoformat(record["due_date"])
+            - date.fromisoformat(record["date"])).days
+    return max(days, 0)
 
 
 def describe_differences(wanted: CashCtrlOrder,
