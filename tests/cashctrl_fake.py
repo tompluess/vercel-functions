@@ -13,11 +13,14 @@ import copy
 
 from api.cashctrl_errors import CashCtrlRejected
 
-VENDOR_CATEGORY = 2
+CUSTOMER_CATEGORY, VENDOR_CATEGORY = 1, 2
 ACCOUNTS = {"1100": 8, "2000": 9, "2110": 10, "4000": 16, "6500": 22,
-            "1500": 30}
-TAXES = {"VN1": 13, "VN2": 14, "VR2": 16}
+            "1500": 30, "3010": 40, "3210": 41, "3410": 42, "3450": 43}
+TAXES = {"VN1": 13, "VN2": 14, "VR2": 16, "UN1": 9, "UNO": 43}
+ARTICLES = {"STROM": 60, "SDL": 61, "PV": 62, "WART": 63}
 OPEN, PAID, CANCELLED, ORDERED = 78, 76, 79, 80
+SALES_OPEN, SALES_PAID, SALES_CANCELLED = 16, 18, 17
+CLOSED = (PAID, CANCELLED, 81, 83, SALES_PAID, SALES_CANCELLED)
 
 
 def _ml(text):
@@ -52,14 +55,22 @@ class FakeCashCtrl:
         return [{"id": i, "code": c} for c, i in TAXES.items()]
 
     def list_person_categories(self):
-        return [{"id": VENDOR_CATEGORY, "name": _ml("Lieferanten")}]
+        return [{"id": CUSTOMER_CATEGORY, "name": _ml("Kunden")},
+                {"id": VENDOR_CATEGORY, "name": _ml("Lieferanten")}]
+
+    def list_articles(self):
+        return [{"id": i, "nr": nr} for nr, i in ARTICLES.items()]
 
     def list_custom_fields(self, record_type):
         return [{"id": 1, "name": "moco-id", "fieldId": "customField1"},
                 {"id": 2, "name": "sync-hash", "fieldId": "customField2"}]
 
     def list_order_categories(self, order_type):
-        assert order_type == "PURCHASE"
+        if order_type == "SALES":
+            return [{"id": 4, "nameSingular": _ml("Rechnung"), "status": [
+                _status(SALES_OPEN, "Offen", False),
+                _status(SALES_PAID, "Bezahlt", True),
+                _status(SALES_CANCELLED, "Storniert", True)]}]
         return [
             {"id": 15, "nameSingular": _ml("Rechnung"), "status": [
                 _status(OPEN, "Offen", False),
@@ -110,6 +121,8 @@ class FakeCashCtrl:
                                             and order["open"])
             actual = (order["nr"] if field == "nr"
                       else custom_values(order["custom"]).get(field))
+            if (order.get("categoryId") == 4) != (order_type == "SALES"):
+                continue
             if listed and actual == value:
                 result.append({**copy.deepcopy(order), "attachmentCount":
                                len(order["attachments"])})
@@ -149,19 +162,21 @@ class FakeCashCtrl:
                  for i in fields["items"]]
         total = round(sum(i["grossTotal"] for i in items), 2)
         self.orders[order_id] = {
-            "groupId": order_id, "attachments": [], "currencyId": None,
+            "groupId": order_id, "currencyId": None,
             "discountPercentage": None,
             **{k: v for k, v in fields.items() if v is not None},
+            "attachments": [self._attachment(a["fileId"])
+                            for a in fields.get("attachments") or []],
             "id": order_id, "items": items, "total": total, "paid": paid,
             "open": round(total - paid, 2),
             "date": f"{fields['date']} 00:00:00.0",
-            "isClosed": fields["statusId"] in (PAID, CANCELLED, 81, 83),
+            "isClosed": fields["statusId"] in CLOSED,
             "notes": fields["notes"].replace("<br>", "<br />")}
 
     def update_order_status(self, order_id, status_id):
         self.writes.append(("status", status_id))
         self.orders[order_id]["statusId"] = status_id
-        self.orders[order_id]["isClosed"] = status_id in (PAID, CANCELLED)
+        self.orders[order_id]["isClosed"] = status_id in CLOSED
 
     def read_order_document(self, order_id):
         document = copy.deepcopy(self.documents[order_id])
@@ -191,8 +206,13 @@ class FakeCashCtrl:
         return len(self.files)
 
     def set_order_attachments(self, order_id, file_ids):
-        self.orders[order_id]["attachments"] = [{"fileId": i}
+        self._maybe_fail("set_order_attachments")
+        self.orders[order_id]["attachments"] = [self._attachment(i)
                                                 for i in file_ids]
+
+    def _attachment(self, file_id):
+        return {"fileId": file_id, "name": self.files[file_id - 1][0]
+                if file_id <= len(self.files) else "scan.pdf"}
 
     # --- what people do in the UI ---
 

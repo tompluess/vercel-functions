@@ -53,7 +53,7 @@ def payment_details(purchase: dict, company: dict) -> PaymentDetails:
         return PaymentDetails(iban, problem="Zur QR-IBAN fehlt eine gültige "
                                             "QR-Referenz",
                               unusable_reference=raw or None)
-    reference = _creditor_reference(raw)
+    reference = creditor_reference(raw)
     return PaymentDetails(iban, reference,
                           unusable_reference=(raw or None)
                           if not reference else None)
@@ -71,7 +71,8 @@ def _qr_reference(raw: str) -> str:
     return digits
 
 
-def _creditor_reference(raw: str) -> str:
+def creditor_reference(raw: str) -> str:
+    """Normalized ISO 11649 reference, empty unless valid."""
     reference = _compact(raw)
     if (reference.startswith(SCOR_PREFIX) and reference.isascii()
             and SCOR_MIN_LENGTH <= len(reference) <= SCOR_MAX_LENGTH

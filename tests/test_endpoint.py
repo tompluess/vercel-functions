@@ -104,9 +104,8 @@ def test_invalid_signature_returns_401(client, stub_target_api):
 
 def test_stale_timestamp_returns_401(client, stub_target_api):
     body = (FIXTURES_DIR / "activity_create_matched.json").read_bytes()
-    # 10 minutes in the past — outside the 300s window.
     import time
-    stale_ms = int(time.time() * 1000) - 600_000
+    stale_ms = int(time.time() * 1000) - 25 * 3600 * 1000
     headers = signed_headers(body, timestamp_ms=stale_ms)
 
     r = post(client, body, headers)

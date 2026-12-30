@@ -3,8 +3,8 @@ payload shape, and state-transition behavior."""
 
 import pytest
 
-from api.bexio_config import resolve_revenue_account_no
 from api.bexio_invoice_sync_service import BexioInvoiceSyncService
+from api.revenue_account_resolver import revenue_account
 from tests.conftest import load_fixture
 
 
@@ -262,18 +262,18 @@ def test_state_transition_failure_does_not_fail_the_sync(service, bexio, source)
 
 
 def test_resolve_revenue_account_orders_match_n8n_chain():
-    """Later labels in INVOICE_REVENUE_ACCOUNT_BY_LABEL win over earlier ones,
+    """Later labels in the table win over earlier ones,
     mirroring n8n's sequential `if` chain. With both Auftrag and
     Stromproduktion present, n8n's chain ends up at "Auftrag" because
     Stromproduktion comes before Auftrag in the if-cascade. Verify our
     iteration produces the same result."""
     # In our list order, "Auftrag" appears AFTER "Stromproduktion", so it
     # wins, matching n8n.
-    assert resolve_revenue_account_no(["Stromproduktion", "Auftrag"]) == "3210"
+    assert revenue_account(["Stromproduktion", "Auftrag"]).number == "3210"
     # Specific labels still beat the default.
-    assert resolve_revenue_account_no(["Wartung"]) == "3450"
+    assert revenue_account(["Wartung"]).number == "3450"
     # No matches -> default revenue account.
-    assert resolve_revenue_account_no(["unknown"]) == "3210"
+    assert revenue_account(["unknown"]).number == "3210"
 
 
 def test_invoice_payload_omits_fields_bexio_rejects(service, bexio, source):

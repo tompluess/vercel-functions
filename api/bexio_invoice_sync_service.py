@@ -33,10 +33,10 @@ from api.bexio_config import (
     OWNER_ID,
     PAYMENT_TYPE_ID,
     USER_ID,
-    resolve_revenue_account_no,
 )
 from api.moco_client import MocoClient
 from api.moco_test_tag_filter import MocoTestTagFilter
+from api.revenue_account_resolver import revenue_account
 from api.telegram_notifier import TelegramNotifier
 
 logger = logging.getLogger("bexio_invoice_sync_service")
@@ -83,7 +83,7 @@ class BexioInvoiceSyncService:
 
         contact = self._find_or_create_contact(customer_name, body, project)
 
-        account_no = resolve_revenue_account_no(project.get("labels") or [])
+        account_no = revenue_account(project.get("labels") or []).number
         account = self._lookup_account(account_no)
         template_slug = self._first_template_slug()
 

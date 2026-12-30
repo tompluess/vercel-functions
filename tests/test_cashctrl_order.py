@@ -26,6 +26,13 @@ def test_fingerprint_is_stable():
     assert ORDER.fingerprint == "1-4a70330faa9d2cb3"
 
 
+def test_article_does_not_count():
+    line = replace(ORDER.lines[0], article_nr="PV")
+    other = replace(ORDER, lines=(line, ORDER.lines[1]))
+    assert other.fingerprint == ORDER.fingerprint
+    assert other.differing_fields(ORDER) == set()
+
+
 def test_fingerprint_covers_every_field():
     changes = dict(kind="x", nr="x", date="x", due_days=1, person_nr="x",
                    description="x", lines=ORDER.lines[:1], reference="x",

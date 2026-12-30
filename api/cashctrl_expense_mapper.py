@@ -9,26 +9,25 @@ Pure, no I/O.
 
 import re
 from dataclasses import dataclass
-from datetime import date
 from decimal import Decimal
 
 from api.cashctrl_errors import NotTransferable, UnsupportedTax
 from api.cashctrl_id_resolver import PURCHASE_CREDIT_NOTE, PURCHASE_INVOICE
 from api.cashctrl_order import (
+    CURRENCY,
+    DESCRIPTION_MAX_CHARS,
     INFO_NOTE,
+    LINE_NAME_MAX_CHARS,
     SUPPLIER_NUMBER_NOTE,
     CashCtrlOrder,
     OrderLine,
+    due_days,
     money,
     one_line,
 )
 from api.cashctrl_person_service import person_number
 from api.cashctrl_tax_code_resolver import CashCtrlTaxCodeResolver
 from api.payment_details import payment_details
-
-DESCRIPTION_MAX_CHARS = 200
-LINE_NAME_MAX_CHARS = 200
-CURRENCY = "CHF"
 
 TRANSFER_METHODS = {"bank_transfer", "bank_transfer_swiss_qr_esr"}
 # Only private outlays are paid this way, there are no company cards (E12).
@@ -71,7 +70,7 @@ class CashCtrlExpenseMapper:
             kind=PURCHASE_CREDIT_NOTE if total < 0 else PURCHASE_INVOICE,
             nr=purchase["identifier"],
             date=purchase["date"],
-            due_days=_due_days(purchase),
+            due_days=due_days(purchase),
             person_nr=person_number(company),
             description=_description(purchase, supplier_number),
             lines=tuple(lines),
@@ -131,14 +130,6 @@ def is_to_be_transferred(purchase: dict) -> bool:
     return (purchase.get("payment_method") in TRANSFER_METHODS
             and Decimal(str(purchase["gross_total"])) > 0
             and not purchase.get("payments"))
-
-
-def _due_days(purchase: dict) -> int:
-    if not purchase.get("due_date"):
-        return 0
-    days = (date.fromisoformat(purchase["due_date"])
-            - date.fromisoformat(purchase["date"])).days
-    return max(days, 0)
 
 
 def _description(purchase: dict, supplier_number: str) -> str:
