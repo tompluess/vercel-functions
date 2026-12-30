@@ -7,9 +7,10 @@ created, and once more right after. Two documents are reported, never deleted.
 
 What an existing document allows depends on its state (chapter 6 of
 `specs/SPEC_cashctrl_sync.md`): a correction made by hand, a commissioned
-payment or a closed month is left alone. The caller hears about it only if
-Moco has a change that can't be written because of it; a correction alone is
-the accountant's business and no reason for a message (E6).
+payment or a closed month is left alone. A correction alone is reported only
+if it changes what gets paid to whom, or if the document was cancelled. A
+different account, tax code or text is the accountant's business, until Moco
+has a change that can't be written because of it (E6).
 
 Returns what happened as `OrderResult`; labels, comments and Telegram are the
 caller's business.
@@ -36,6 +37,7 @@ from api.cashctrl_order import (
     describe_differences,
     money,
     one_line,
+    payment_differs,
     split_notes,
 )
 from api.cashctrl_person_service import PersonResult
@@ -73,13 +75,17 @@ class OrderRequest:
 
     `person_numbers` are all numbers the person may have: a company that gets
     a Moco number keeps its CashCtrl person, which is renumbered. That must
-    count neither as another person nor as a correction by hand."""
+    count neither as another person nor as a correction by hand.
+
+    `may_create` is False if the document was there before and nobody changed
+    the record in Moco: then it was deleted in CashCtrl, probably on purpose."""
     order: CashCtrlOrder
     moco_id: int
     moco_url: str
     ensure_person: Callable[[], PersonResult]
     is_settled: Callable[[dict], bool]
     person_numbers: tuple[str, ...] = ()
+    may_create: bool = True
 
 
 @dataclass
@@ -145,6 +151,10 @@ class CashCtrlOrderWriter:
             return self._duplicate(found, category)
         if found:
             return self._sync_existing(request, found[0]["id"], category)
+        if not request.may_create:
+            return OrderResult(KEPT, reasons=[
+                "Der Beleg fehlt in CashCtrl, vermutlich wurde er dort "
+                "gelöscht. Eine Änderung in Moco legt ihn wieder an"])
         return self._create(request, category, own)
 
     def find_by_moco_id(self, order_type: str, moco_id: int) -> list[dict]:
@@ -212,6 +222,10 @@ class CashCtrlOrderWriter:
             replace(stored.order, person_nr=number).matches_fingerprint(
                 stored.fingerprint) for number in numbers)
         differing = stored.order.differing_fields(wanted)
+        if stored.record["statusId"] == category.cancelled_status_id:
+            return self._kept(stored, [
+                "Der Beleg ist in CashCtrl storniert",
+                *describe_differences(wanted, stored.order)])
         blocked = self._blocked_reason(stored, wanted, differing, category)
 
         if not differing:
@@ -235,6 +249,11 @@ class CashCtrlOrderWriter:
             if any(replace(wanted, person_nr=number).fingerprint
                    == stored.fingerprint
                    for number in {wanted.person_nr, *request.person_numbers}):
+                if payment_differs(wanted, stored.order):
+                    return self._kept(stored, [
+                        "Der Beleg wurde in CashCtrl von Hand geändert. Falls "
+                        "das stimmt, bitte in Moco nachtragen",
+                        *describe_differences(wanted, stored.order)])
                 logger.info("cashctrl: order id=%s nr=%s was corrected by "
                             "hand, nothing new in Moco; fields=%s", order_id,
                             wanted.nr, sorted(differing))
@@ -265,8 +284,6 @@ class CashCtrlOrderWriter:
                     "bitte in CashCtrl von Hand anpassen")
         if record["statusId"] == category.payment_ordered_status_id:
             return "Die Zahlung ist in CashCtrl schon beauftragt"
-        if record["statusId"] == category.cancelled_status_id:
-            return "Der Beleg ist in CashCtrl storniert"
         if (_has_payment(record) or record.get("isClosed") is True) and (
                 differing & {"person_nr", "date"}
                 or wanted.total != stored.order.total):

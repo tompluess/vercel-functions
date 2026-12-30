@@ -72,8 +72,11 @@ class CashCtrlExpenseSyncService:
                  cashctrl_url: str, sync_from: date,
                  private_accounts: dict[str, str],
                  test_tag_filter: MocoTestTagFilter | None = None,
-                 mapper: CashCtrlExpenseMapper | None = None):
-        """`private_accounts` maps Moco user ids to current accounts."""
+                 mapper: CashCtrlExpenseMapper | None = None,
+                 by_api: bool = False):
+        """`private_accounts` maps Moco user ids to current accounts.
+        `by_api`: the webhook was caused by a change over the Moco API, e.g.
+        by our own label, and not by a person."""
         self._orders = orders
         self._persons = persons
         self._moco = moco
@@ -84,6 +87,7 @@ class CashCtrlExpenseSyncService:
         self._private_accounts = private_accounts
         self._test_tag_filter = test_tag_filter or MocoTestTagFilter()
         self._mapper = mapper or CashCtrlExpenseMapper()
+        self._by_api = by_api
 
     def sync(self, body: dict) -> dict:
         try:
@@ -199,7 +203,10 @@ class CashCtrlExpenseSyncService:
             order=expense.order, moco_id=purchase["id"],
             moco_url=self._feedback.url(purchase["id"]),
             ensure_person=ensure_person, is_settled=is_settled,
-            person_numbers=person_numbers(company))
+            person_numbers=person_numbers(company),
+            may_create=not (self._by_api and (has_tag(purchase, LABEL_OK)
+                                              or has_tag(purchase,
+                                                         LABEL_CHECK))))
 
     def _follow_up(self, purchase: dict, company: dict,
                    expense: MappedExpense, result: OrderResult) -> dict:
@@ -216,9 +223,9 @@ class CashCtrlExpenseSyncService:
                 self._report_duplicate(purchase, result)
             return outcome
         if result.action == KEPT:
-            title = (f"Ausgabe {nr}: Änderung ist nicht in CashCtrl übernommen"
+            title = (f"Ausgabe {nr} weicht in CashCtrl von Moco ab"
                      if result.order_ids else
-                     f"Ausgabe {nr} ist nicht in CashCtrl übernommen")
+                     f"Ausgabe {nr} ist nicht in CashCtrl")
             where = ([self._location(result.order_ids)] if result.order_ids
                      else [])
             self._feedback.flag(purchase, title, [*result.reasons, *where])

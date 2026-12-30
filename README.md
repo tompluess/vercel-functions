@@ -88,7 +88,7 @@ Receives Moco `Invoice` webhooks and creates a matching customer invoice in Bexi
 Keeps CashCtrl purchase documents in line with Moco purchases. Specified in [`specs/SPEC_cashctrl_sync.md`](specs/SPEC_cashctrl_sync.md). Not in use yet: no webhook points at it.
 
 - The document number is Moco's purchase number. All items are carried over with their account and tax code; negative purchases become credit notes.
-- Changes in Moco are written as long as CashCtrl allows it. Corrections made in CashCtrl, commissioned payments and closed months are left alone. They are only reported when a change from Moco can't be written because of them.
+- Changes in Moco are written as long as CashCtrl allows it. Corrections made in CashCtrl, commissioned payments and closed months are left alone. They are reported when a change from Moco can't be written because of them, or when a correction changes the payment (IBAN, supplier, total, reference, cancelled).
 - Purchases that can't be booked as they are (no supplier, no account, foreign currency, unknown VAT rate) are reported instead of booked on a default account.
 - Feedback in Moco: label `CashCtrl` (arrived, no change from Moco pending) or `CashCtrl prüfen` with a comment naming the reason, plus Telegram.
 - Never deletes anything in CashCtrl. Duplicates and purchases deleted in Moco are reported.

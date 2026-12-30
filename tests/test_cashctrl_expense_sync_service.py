@@ -88,7 +88,7 @@ class World:
                 record_type="Purchase", quiet=by_api),
             cashctrl_url="https://example.cashctrl.com/",
             sync_from=date(2027, 1, 1), private_accounts={"7": "2110"},
-            test_tag_filter=MocoTestTagFilter(mode))
+            test_tag_filter=MocoTestTagFilter(mode), by_api=by_api)
 
     def sync(self, *, changes=None, **options):
         self.moco.purchase.update(changes or {})
@@ -107,6 +107,13 @@ class World:
     @property
     def tags(self):
         return self.moco.purchase["tags"]
+
+    def other_account(self):
+        """A second account of the supplier, entered in CashCtrl."""
+        person = self.cc.persons[self.order["associateId"]]
+        person["bankAccounts"].append({"id": 8000, "iban": OTHER_IBAN,
+                                       "type": "DEFAULT"})
+        return 8000
 
     def second_order(self):
         """What a parallel run leaves behind."""
@@ -304,6 +311,59 @@ def test_correction_is_silent_even_if_the_document_is_read(synced):
     assert synced.sync()["action"] == "unchanged"
     assert synced.cc.writes == synced.telegram == []
     assert synced.order["items"][0]["accountId"] == ACCOUNTS["4000"]
+    assert synced.tags == ["CashCtrl"]
+
+
+@pytest.mark.parametrize("correct, difference", [
+    (lambda w: w.cc.documents[w.order["id"]].update(
+        recipientBankAccountId=w.other_account()), "IBAN: Moco «CH93…2957»"),
+    (lambda w: w.order["items"][0].update(grossTotal=99.0), "Betrag"),
+    (lambda w: w.cc.documents[w.order["id"]].update(
+        customReference="RF18539007547034"), "Zahlungsreferenz"),
+    (lambda w: w.cc.persons[w.order["associateId"]].update(nr="MOCO-43"),
+     "Person"),
+    (lambda w: w.order.update(statusId=CANCELLED), "storniert"),
+])
+def test_correction_that_changes_the_payment_stays_flagged(synced, correct,
+                                                           difference):
+    """The daily reconciliation sets the label; a webhook without a change
+    in Moco must not take it away."""
+    correct(synced)
+    synced.clear()
+    synced.moco.purchase["tags"] = ["CashCtrl prüfen"]
+    result = synced.sync()
+    assert result["action"] == "kept"
+    assert difference in " ".join(result["reasons"])
+    assert synced.cc.writes == []
+    assert synced.tags == ["CashCtrl prüfen"]
+    synced.clear()
+    synced.sync(by_api=True)
+    assert synced.telegram == synced.moco.comments == []
+
+
+def test_payment_correction_is_solved_once_moco_agrees(synced):
+    synced.cc.documents[synced.order["id"]].update(
+        recipientBankAccountId=synced.other_account())
+    synced.clear()
+    synced.moco.purchase["tags"] = ["CashCtrl prüfen"]
+    synced.sync(changes={"iban": OTHER_IBAN})
+    assert synced.tags == ["CashCtrl"]
+    assert synced.moco.comments[0].startswith("Erledigt")
+
+
+def test_document_deleted_in_cashctrl(synced):
+    synced.cc.orders.clear()
+    # Our own payment or label triggers a webhook: not recreated.
+    result = synced.sync(by_api=True)
+    assert "gelöscht" in result["reasons"][0]
+    assert synced.cc.writes == []
+    assert synced.tags == ["CashCtrl prüfen"]
+    assert synced.telegram[0].startswith(
+        "⚠️ Ausgabe E270001 ist nicht in CashCtrl")
+    synced.sync(by_api=True)
+    assert synced.cc.orders == {} and len(synced.telegram) == 1
+    # A person saves the purchase in Moco.
+    assert synced.sync()["action"] == "created"
     assert synced.tags == ["CashCtrl"]
 
 
@@ -582,7 +642,7 @@ def test_closed_month_refuses_new_documents(world):
     result = world.sync()
     assert "01.2027" in result["reasons"][0]
     assert world.cc.persons == {}
-    assert "nicht in CashCtrl übernommen" in world.telegram[0]
+    assert "ist nicht in CashCtrl" in world.telegram[0]
 
 
 # --- hints ---------------------------------------------------------------------------------------

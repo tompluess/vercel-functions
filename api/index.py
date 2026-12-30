@@ -619,6 +619,7 @@ def _build_cashctrl_expense_sync(
         sync_from=sync_from,
         private_accounts={str(k): str(v)
                           for k, v in private_accounts.items()},
+        by_api=by_api,
         test_tag_filter=_build_test_tag_filter(),
     )
 

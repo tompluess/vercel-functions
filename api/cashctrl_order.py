@@ -36,6 +36,9 @@ _LABELS = {"kind": "Belegart", "nr": "Belegnummer", "date": "Datum",
            "notes": "Notizen"}
 
 
+_PAYMENT_FIELDS = {"kind", "person_nr", "reference", "iban"}
+
+
 @dataclass(frozen=True)
 class OrderLine:
     account_no: str
@@ -82,6 +85,13 @@ class CashCtrlOrder:
         fields = {name for name in _LABELS
                   if getattr(self, name) != getattr(wanted, name)}
         return fields if wanted.iban else fields - {"iban"}
+
+
+def payment_differs(wanted: CashCtrlOrder, current: CashCtrlOrder) -> bool:
+    """Money would go to someone else, or a wrong amount. Unlike an account
+    or a tax code, that is never the accountant's business alone."""
+    return (bool(current.differing_fields(wanted) & _PAYMENT_FIELDS)
+            or current.total != wanted.total)
 
 
 def order_url(organization_url: str, order_id: int) -> str:
