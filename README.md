@@ -4,13 +4,14 @@ Serverless webhook handlers deployed to [Vercel](https://vercel.com), written in
 
 ## What's in here
 
-Five webhook receivers, all triggered by [Moco webhooks](https://github.com/hundertzehn/mocoapp-api-docs):
+Six webhook receivers, all triggered by [Moco webhooks](https://github.com/hundertzehn/mocoapp-api-docs):
 
 | Endpoint | Trigger | Sink |
 | --- | --- | --- |
 | `POST /api/moco-sync` | `Activity:create / update / delete` | Target Moco account |
 | `POST /api/bexio-expense-sync` | `Purchase:create / update` | [Bexio](https://www.bexio.com) supplier bill |
 | `POST /api/bexio-invoice-sync` | `Invoice:update` (status=sent) | Bexio customer invoice |
+| `POST /api/cashctrl-expense-sync` | `Purchase:create / update / delete` | [CashCtrl](https://cashctrl.com) purchase document |
 | `POST /api/brevo-contact-sync` | `Contact:create / update` | [Brevo](https://www.brevo.com) contact (+ list) |
 | `POST /api/supplier-invoice-ocr` | `Purchase::Draft:create` | Real Moco purchase with OCR'd fields (auto-released or held for review; already-paid receipts also settled) |
 
@@ -81,6 +82,17 @@ Receives Moco `Invoice` webhooks and creates a matching customer invoice in Bexi
 - Creates the invoice with `api_reference` set to the Moco identifier, then calls `/issue` to transition the invoice to Open (awaiting payment).
 - Cross-comments: a Bexio comment with the Moco URL, and a Moco comment with the Bexio URL.
 - The `no_customer` skip (a sent invoice whose project has no resolvable customer) sends a Telegram notification with the Moco invoice link. The `status != "sent"` gate stays silent (it fires on every draft edit).
+
+### `POST /api/cashctrl-expense-sync`
+
+Keeps CashCtrl purchase documents in line with Moco purchases. Specified in [`specs/SPEC_cashctrl_sync.md`](specs/SPEC_cashctrl_sync.md). Not in production yet: only a separate test deployment receives webhooks for it.
+
+- The document number is Moco's purchase number. All items are carried over with their account and tax code; negative purchases become credit notes.
+- Changes in Moco are written as long as CashCtrl allows it. Corrections made in CashCtrl, commissioned payments and closed months are left alone. They are reported when a change from Moco can't be written because of them, or when a correction changes the payment (IBAN, supplier, total, reference, cancelled).
+- Purchases that can't be booked as they are (no supplier, no account, foreign currency, unknown VAT rate) are reported instead of booked on a default account.
+- Feedback in Moco: label `CashCtrl` (arrived, no change from Moco pending) or `CashCtrl prüfen` with a comment naming the reason, plus Telegram. The same message is repeated after ten minutes at the earliest.
+- Never deletes anything in CashCtrl. Duplicates and purchases deleted in Moco are reported.
+- The CashCtrl organization needs two custom text fields on orders, `moco-id` and `sync-hash`.
 
 ### `POST /api/brevo-contact-sync`
 
@@ -171,7 +183,7 @@ Telegram is intentionally **not** wired into the batch script (one alert per row
 
 ## Architecture
 
-- [`api/index.py`](api/index.py) — FastAPI entrypoint. Parses the request, runs the auth pipeline, dispatches to the appropriate service. The three external-sink endpoints (two Bexio, one Brevo) share `_handle_moco_dispatch_webhook` so the auth/parse/error plumbing isn't duplicated.
+- [`api/index.py`](api/index.py) — FastAPI entrypoint. Parses the request, runs the auth pipeline, dispatches to the appropriate service. The external-sink endpoints (Bexio, CashCtrl, Brevo) share `_handle_moco_dispatch_webhook` so the auth/parse/error plumbing isn't duplicated.
 - [`api/moco_webhook_validator.py`](api/moco_webhook_validator.py) — `MocoWebhookValidator`: HMAC-SHA256 signature check, ±300s timestamp window, account allowlist. Pure, no I/O.
 - [`api/moco_api.py`](api/moco_api.py) / [`api/moco_sync_service.py`](api/moco_sync_service.py) — target-Moco transport and the Activity replication logic.
 - [`api/moco_client.py`](api/moco_client.py) — read-only/comment-only client for the attached Moco account (companies, projects, comments, signed file downloads).
@@ -181,6 +193,7 @@ Telegram is intentionally **not** wired into the batch script (one alert per row
 - [`api/bexio_expense_sync_service.py`](api/bexio_expense_sync_service.py) / [`api/bexio_invoice_sync_service.py`](api/bexio_invoice_sync_service.py) — pure business logic; all HTTP transport delegated to the two collaborators above.
 - [`api/brevo_api.py`](api/brevo_api.py) — `api-key`-auth Brevo (ex-Sendinblue) REST wrapper covering contact lookup/create/update and list-add. Maps 404 from the contact lookup to `None` so the service can branch without exceptions.
 - [`api/brevo_contact_sync_service.py`](api/brevo_contact_sync_service.py) — pure business logic for the Brevo flow (lookup → create-or-update → SMS → list add → optional cross-comment to Moco).
+- `api/cashctrl_*.py`, [`api/payment_details.py`](api/payment_details.py), [`api/moco_feedback_service.py`](api/moco_feedback_service.py) — the CashCtrl sync: API wrapper, id lookup, tax codes, persons, document mapping, comparison and writing, feedback to Moco. See `CLAUDE.md` for each class.
 - [`api/telegram_notifier.py`](api/telegram_notifier.py) — `TelegramNotifier`: best-effort `sendMessage` to a Telegram chat. Used for error/skip notifications; never raises (a Telegram outage won't change the HTTP response).
 - [`api/anthropic_ocr_client.py`](api/anthropic_ocr_client.py) — `AnthropicOcrClient`: thin wrapper around Anthropic's `POST /v1/messages` (Claude Sonnet 4.6 Vision). Sends a PDF as a base64 `document` content block, parses the JSON response into an `InvoiceData` dataclass. Robust parser tolerates `<think>`-style preamble (Sonnet sometimes reasons out loud when length-checked prompts fire); IBAN mod-97 validated; QR-Referenz strict 27-digit check. `extract(pdf, subject=…)` adds a hand-uploaded draft's operator subject to the user turn as context for `position_title` (the merged booking title) — `description` stays a pure document reading.
 - [`api/moco_purchase_client.py`](api/moco_purchase_client.py) — `MocoPurchaseClient`: draft read + create real purchase + delete draft + list vat-code-purchases + list purchases categories + assign-item-to-project + comment on the Moco account. Note the `drafts/` URL space — drafts live at `GET /purchases/drafts/{id}`, distinct from confirmed `GET /purchases/{id}`.
@@ -242,7 +255,7 @@ Required environment variables (configure in the Vercel project, then `vercel en
 | `MOCO_SUBDOMAIN` | Subdomain of the attached Moco account (`{subdomain}.mocoapp.com`, e.g. `solar`); also the expected `x-moco-account-url` header value |
 | `TELEGRAM_BOT_TOKEN` | Telegram bot token (the `…/bot<token>/sendMessage` path) for error/skip notifications |
 | `TELEGRAM_CHAT_ID` | Target Telegram chat/group ID (e.g. `-1001234567890`); per-environment so dev/staging/prod can notify different chats |
-| `MOCO_TEST_TAG_FILTER` | *Optional, Bexio syncs only.* How to treat purchases and invoices tagged `Test` in Moco: `exclude` (default) skips them, `only` handles nothing else, `all` disables the filter. Set it to `only` in a test deployment. An unknown value returns a 500. |
+| `MOCO_TEST_TAG_FILTER` | *Optional, Bexio and CashCtrl syncs only.* How to treat purchases and invoices tagged `Test` in Moco: `exclude` (default) skips them, `only` handles nothing else, `all` disables the filter. Set it to `only` in a test deployment; its Telegram messages then start with `[TEST]`. An unknown value returns a 500. |
 
 **Used by `/api/moco-sync`:**
 
@@ -254,6 +267,16 @@ Required environment variables (configure in the Vercel project, then `vercel en
 | `MOCO_TARGET_COMPANY_ID` | Target company ID used to scope the `/projects` lookup |
 | `MOCO_TARGET_DEFAULT_PROJECT_ID` | Fallback project ID when no project name matches |
 | `MOCO_TARGET_DEFAULT_TASK_ID` | Fallback task ID when no task name matches |
+
+**Used by `/api/cashctrl-expense-sync`:**
+
+| Variable | Purpose |
+| --- | --- |
+| `MOCO_API_KEY` | API token for the Moco account (reads purchases and companies, writes labels and comments) |
+| `CASHCTRL_SUBDOMAIN` | Bare subdomain of the CashCtrl organization |
+| `CASHCTRL_API_KEY` | Key of a CashCtrl API user |
+| `CASHCTRL_SYNC_FROM_DATE` | Earliest document date, e.g. `2027-01-01`; older purchases are skipped |
+| `CASHCTRL_PRIVATE_ACCOUNT_MAP` | JSON object, Moco user id → current account for private outlays, e.g. `{"100000001": "2110"}` (`{}` if none) |
 
 **Used by `/api/bexio-expense-sync` and `/api/bexio-invoice-sync`:**
 

@@ -61,3 +61,8 @@ def test_notify_swallows_url_error_and_returns_false(notifier, monkeypatch):
 
     monkeypatch.setattr(tg_mod.urlrequest, "urlopen", boom)
     assert notifier.notify("hi") is False
+
+
+def test_prefix_leads_every_message(calls):
+    TelegramNotifier(bot_token="1", chat_id="2", prefix="[TEST] ").notify("❌ x")
+    assert calls["calls"][0]["payload"]["text"] == "[TEST] ❌ x"
