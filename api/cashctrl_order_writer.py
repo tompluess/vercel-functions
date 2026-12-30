@@ -78,7 +78,11 @@ class OrderRequest:
     count neither as another person nor as a correction by hand.
 
     `may_create` is False if the document was there before and nobody changed
-    the record in Moco: then it was deleted in CashCtrl, probably on purpose."""
+    the record in Moco: then it was deleted in CashCtrl, probably on purpose.
+
+    An update detaches files whose name starts with `outdated_file_prefix`,
+    in the same write that changes the document. If the run stops before the
+    new one is attached, the next run sees that it's missing."""
     order: CashCtrlOrder
     moco_id: int
     moco_url: str
@@ -86,6 +90,7 @@ class OrderRequest:
     is_settled: Callable[[dict], bool]
     person_numbers: tuple[str, ...] = ()
     may_create: bool = True
+    outdated_file_prefix: str | None = None
 
 
 @dataclass
@@ -267,7 +272,8 @@ class CashCtrlOrderWriter:
                 blocked, *describe_differences(wanted, stored.order)])
 
         person = request.ensure_person()
-        self._write(request, stored, category, person.id)
+        self._write(request, stored, category, person.id,
+                    detach_prefix=request.outdated_file_prefix)
         logger.info("cashctrl: updated order id=%s nr=%s fields=%s", order_id,
                     wanted.nr, sorted(differing))
         result = OrderResult(UPDATED, [order_id], changed=differing)
@@ -336,8 +342,12 @@ class CashCtrlOrderWriter:
                 "notes": build_notes(request.moco_url, order, manual_notes)}
 
     def _write(self, request: OrderRequest, stored: _Stored,
-               category: OrderCategory, person_id: int) -> None:
+               category: OrderCategory, person_id: int, *,
+               detach_prefix: str | None = None) -> None:
         record = stored.record
+        files = [a for a in record.get("attachments") or []
+                 if not (detach_prefix and str(a.get("name") or "").startswith(
+                     detach_prefix))]
         fields = {
             **{k: record.get(k) for k in _KEPT_FIELDS},
             **self._fields(request, category, stored.manual_notes,
@@ -345,8 +355,7 @@ class CashCtrlOrderWriter:
             "associateId": person_id,
             "accountId": record["accountId"],
             "statusId": record["statusId"],
-            "attachments": [{"fileId": a["fileId"]}
-                            for a in record.get("attachments") or []] or None,
+            "attachments": [{"fileId": a["fileId"]} for a in files] or None,
         }
         if record.get("groupId") != record["id"]:
             fields["groupId"] = record.get("groupId")
@@ -411,11 +420,12 @@ class CashCtrlOrderWriter:
 
     # --- attachment and payment ------------------------------------------------
 
-    def attach(self, order_id: int, name: str, mime_type: str,
+    def attach(self, record: dict, name: str, mime_type: str,
                content: bytes) -> None:
-        """For a document without attachment; replaces existing ones."""
-        self._api.set_order_attachments(
-            order_id, [self._api.upload_file(name, mime_type, content)])
+        """`record` is the document as last read; its files stay attached."""
+        self._api.set_order_attachments(record["id"], [
+            self._api.upload_file(name, mime_type, content),
+            *(a["fileId"] for a in record.get("attachments") or [])])
 
     def book_payment(self, kind: str, order_id: int, *, account_no: str,
                      amount: Decimal, date: str, reference: str,
