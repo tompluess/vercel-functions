@@ -7,7 +7,9 @@ created, and once more right after. Two documents are reported, never deleted.
 
 What an existing document allows depends on its state (chapter 6 of
 `specs/SPEC_cashctrl_sync.md`): a correction made by hand, a commissioned
-payment or a closed month is left alone, and the caller tells Moco about it.
+payment or a closed month is left alone. The caller hears about it only if
+Moco has a change that can't be written because of it; a correction alone is
+the accountant's business and no reason for a message (E6).
 
 Returns what happened as `OrderResult`; labels, comments and Telegram are the
 caller's business.
@@ -45,7 +47,7 @@ HASH_FIELD = "sync-hash"
 
 CREATED = "created"
 UPDATED = "updated"
-UNCHANGED = "unchanged"
+UNCHANGED = "unchanged"      # nothing to write; may be corrected by hand
 SETTLED = "settled"          # unchanged, and nothing left to do
 KEPT = "kept"                # differs from Moco, but must not be touched
 DUPLICATE = "duplicate"
@@ -229,6 +231,14 @@ class CashCtrlOrderWriter:
             self._finish(request, result, request.ensure_person())
             return result
         if not cashctrl_unchanged:
+            # A new person number alone is no change in Moco either.
+            if any(replace(wanted, person_nr=number).fingerprint
+                   == stored.fingerprint
+                   for number in {wanted.person_nr, *request.person_numbers}):
+                logger.info("cashctrl: order id=%s nr=%s was corrected by "
+                            "hand, nothing new in Moco; fields=%s", order_id,
+                            wanted.nr, sorted(differing))
+                return OrderResult(UNCHANGED, [order_id], stored.record)
             return self._kept(stored, [
                 "Der Beleg wurde in CashCtrl von Hand geändert",
                 *describe_differences(wanted, stored.order)])

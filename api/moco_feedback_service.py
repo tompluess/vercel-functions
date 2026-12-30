@@ -1,8 +1,8 @@
 """MocoFeedbackService — shows in Moco what became of a document in CashCtrl.
 
 Two labels that exclude each other (E9): «CashCtrl» means the document is in
-CashCtrl and agrees with Moco, «CashCtrl prüfen» means someone has to look at
-it. A comment names the reason, Telegram carries the same text.
+CashCtrl and no change from Moco is pending, «CashCtrl prüfen» means someone
+has to look at it. A comment names the reason, Telegram carries the same text.
 
 Labels are only written when they change, because writing one may trigger the
 next webhook. Such a webhook must not repeat a message either, hence `quiet`.
@@ -42,7 +42,8 @@ class MocoFeedbackService:
                 f"{_URL_PATHS[self._record_type]}/{record_id}")
 
     def confirm(self, record: dict, location: str) -> None:
-        """The document is in CashCtrl and agrees. `location` says where."""
+        """The document is in CashCtrl, nothing from Moco is pending.
+        `location` says where."""
         known, flagged = has_tag(record, LABEL_OK), has_tag(record, LABEL_CHECK)
         if known and not flagged:
             return
@@ -50,7 +51,7 @@ class MocoFeedbackService:
             # The label is what remembers that the comment was written.
             # Without it, every webhook would add another one.
             return
-        self._comment(record, f"Abweichung behoben. {location}" if flagged
+        self._comment(record, f"Erledigt. {location}" if flagged
                       else location)
 
     def flag(self, record: dict, title: str, lines: list[str], *,

@@ -6,7 +6,7 @@ Legende: **D** = steht fest, **E** = Entscheid (Stand in Kapitel 18), **T** = Te
 
 ## 1. Ziel
 
-Moco-Ausgaben und Moco-Rechnungen kommen als Belege in CashCtrl an und bleiben dort so lange wie möglich aktuell. Zahlungen und Abweichungen aus der Buchhaltung sind in Moco sichtbar. Das Repo unterstützt danach Bexio und CashCtrl nebeneinander, pro Vercel-Projekt konfiguriert.
+Moco-Ausgaben und Moco-Rechnungen kommen als Belege in CashCtrl an und bleiben dort so lange wie möglich aktuell. Zahlungen aus der Buchhaltung und nicht übernommene Änderungen sind in Moco sichtbar. Das Repo unterstützt danach Bexio und CashCtrl nebeneinander, pro Vercel-Projekt konfiguriert.
 
 **Nicht Teil davon:** Bankimport (camt), Löhne, manuelle Buchungen, Jahresabschluss, Import 2023 bis 2026. Das bleibt bei den Skripten in `cashctrl-automation` oder in der Oberfläche.
 
@@ -187,7 +187,9 @@ Wird eine Änderung nicht übernommen, erhält der Beleg in Moco das Label «Cas
 
 Ein bezahlter Beleg behält nach `update.json` Zahlung und Status, und die Buchung wechselt auf das neue Konto und den neuen Steuercode (T3). Geprüft ist das mit einer von Hand gebuchten Zahlung. Ob auch die Verknüpfung mit einer importierten Bankzahlung bleibt, ist offen. Geht sie verloren, gilt für bezahlte Belege dieselbe Regel wie für «Zahlung beauftragt».
 
-**E6, entschieden: Handkorrekturen in CashCtrl bleiben**, zum Beispiel wenn die Treuhand ein Konto ändert. Der Sync überschreibt sie nicht. Moco erhält «CashCtrl prüfen» mit dem Unterschied. Sobald Moco angepasst ist und beide übereinstimmen, verschwindet das Label.
+**E6, entschieden: Handkorrekturen in CashCtrl bleiben**, zum Beispiel wenn die Treuhand ein Konto ändert. Der Sync überschreibt sie nicht. **Angepasst am 30.12.2026:** Eine Korrektur allein löst keine Meldung aus. Erst wenn sich der Beleg auch in Moco ändert und der Sync diese Änderung deswegen nicht schreiben kann, erhält Moco «CashCtrl prüfen» mit dem Unterschied, dazu geht eine Telegram-Meldung raus. Das Label verschwindet, sobald beide übereinstimmen oder die Änderung in Moco zurückgenommen ist.
+
+Der Preis dafür: Ein in CashCtrl korrigiertes Konto bleibt in Moco unbemerkt falsch. **Ausnahme ist das Total:** Weicht es ab, passt die Zahlung nicht zu Moco. Der tägliche Abgleich meldet das einmal, wenn er die Zahlung überträgt (9.2).
 
 **Erkennung:** Zwei eigene Felder am Beleg halten den Stand des letzten Syncs fest:
 
@@ -202,12 +204,12 @@ Der Sync bildet dieselbe Prüfsumme aus den aktuellen Moco-Daten und aus dem Bel
 |---|---|---|
 | ja | ja | nichts |
 | nein | ja | CashCtrl anpassen |
-| ja | nein | Korrektur bleibt, «CashCtrl prüfen» |
+| ja | nein | nichts, Korrektur bleibt |
 | nein | nein | stimmen beide überein: Hash erneuern. Sonst nicht überschreiben, «CashCtrl prüfen» |
 
 Der Hash beginnt mit einer Versionsnummer. Ändert sich später, was er umfasst, sähen sonst alle vorhandenen Belege wie von Hand korrigiert aus.
 
-Ein unveränderter Webhook hört nach der Suche auf und liest den Beleg nicht. Eine Handkorrektur fällt deshalb erst auf, wenn sich in Moco etwas ändert, oder beim täglichen Abgleich. Fehlen am Beleg nur Referenz und IBAN, gilt das als unterbrochener Lauf und wird ergänzt. Erhält die Firma später eine Moco-Nummer, zählt die neue Personennummer nicht als Korrektur. Enthält ein Beleg in CashCtrl etwas, das Moco nicht kennt und ein Update löschen würde (Kostenstellen, Rabatt, Textzeilen, Fremdwährung), wird er nicht überschrieben.
+Ein unveränderter Webhook hört nach der Suche auf und liest den Beleg nicht. Fehlen am Beleg nur Referenz und IBAN, gilt das als unterbrochener Lauf und wird ergänzt. Erhält die Firma später eine Moco-Nummer, zählt die neue Personennummer nicht als Korrektur. Enthält ein Beleg in CashCtrl etwas, das Moco nicht kennt und ein Update löschen würde (Kostenstellen, Rabatt, Textzeilen, Fremdwährung), wird er nicht überschrieben.
 
 Ein Hash genügt, weil CashCtrl die Werte unverändert zurückgibt (T9), auch Umlaute und Sonderzeichen. Er steht vor dem Speichern fest und geht im selben Aufruf mit. Die IBAN liefert nur `order/document/read.json`, das ist ein zusätzlicher Aufruf. Zeilen, die jemand in CashCtrl unter die Notizen des Syncs schreibt, zählen nicht zur Prüfsumme und bleiben beim Aktualisieren erhalten. `lastUpdatedBy` wäre kein Ersatz, weil auch Bankimport und Zahlungsdatei es ändern.
 
@@ -313,24 +315,24 @@ Rechnungen aus `EnergyCreditNoteService` laufen ohne Änderung über diesen Weg,
 
 ## 9. Rückmeldung nach Moco
 
-CashCtrl hat keine Webhooks. Zahlungen und Handkorrekturen findet nur ein regelmässiger Abgleich.
+CashCtrl hat keine Webhooks. Zahlungen findet nur ein regelmässiger Abgleich.
 
 ### 9.1 Labels: «Booked» und «Paid»
 
-- **«Booked»** sagt weniger, als es klingt: In CashCtrl ist jede Einkaufsrechnung sofort gebucht. Nützlich ist die Aussage «ist in CashCtrl angekommen und stimmt überein».
+- **«Booked»** sagt weniger, als es klingt: In CashCtrl ist jede Einkaufsrechnung sofort gebucht. Nützlich ist die Aussage «ist in CashCtrl angekommen, und keine Änderung aus Moco ist offen».
 - **«Paid»** würde etwas doppeln, das Moco schon kennt. Moco leitet «bezahlt» aus erfassten Zahlungen ab. Ein Label daneben kann widersprechen und veraltet, wenn eine Zahlung korrigiert wird.
 
 **E9, entschieden:**
 
 | Signal | Bedeutung | Gesetzt von |
 |---|---|---|
-| Label «CashCtrl» | Beleg ist in CashCtrl und stimmt mit Moco überein | Sync |
-| Label «CashCtrl prüfen» | Abweichung oder nicht übernommen, Kommentar nennt den Grund | Sync, entfernt es selbst wieder |
+| Label «CashCtrl» | Beleg ist in CashCtrl, keine Änderung aus Moco ist offen | Sync |
+| Label «CashCtrl prüfen» | nicht oder unvollständig übernommen, Kommentar nennt den Grund | Sync, entfernt es selbst wieder |
 | Echte Zahlung in Moco (statt «Paid») | in CashCtrl bezahlt, mit Datum und Betrag | täglicher Abgleich |
 
 Die beiden Labels schliessen sich aus. Gesetzt werden sie über `/taggings`, das einzelne Labels ergänzt oder entfernt und die übrigen nicht anfasst. Ob das auch bei Rechnungen und bei gesperrten Rechnungen geht, ist zu prüfen (T12).
 
-**Kommentare** nur beim Anlegen (mit Link), bei «CashCtrl prüfen», wenn die Abweichung behoben ist und bei einer Zusatzinfo, die nicht an die Bank geht (7.3). Kein Kommentar pro Aktualisierung.
+**Kommentare** nur beim Anlegen (mit Link), bei «CashCtrl prüfen», wenn der Fall erledigt ist und bei einer Zusatzinfo, die nicht an die Bank geht (7.3). Kein Kommentar pro Aktualisierung.
 
 Die Buchhaltungsexporte von Moco («verbucht») wären eine Alternative zum Label. Sie sind für einen einmaligen Export gedacht und können Belege sperren, was den späteren Änderungen widerspricht.
 
@@ -340,14 +342,15 @@ Die Bankdatei wird nur noch in CashCtrl importiert. Der tägliche Abgleich liest
 
 - Moco kennt keinen Schutz vor doppelten Zahlungen. Vor dem Schreiben vergleicht der Abgleich Datum und Betrag mit den vorhandenen Zahlungen. Bereits durch OCR erfasste Kartenzahlungen werden so nicht verdoppelt.
 - Skonto und Verrechnungen sind ebenfalls Buchungen am Beleg und werden als Zahlung übernommen, sonst bliebe in Moco ein Rest offen.
+- Weicht das Total in CashCtrl von Moco ab, bleibt in Moco ein Rest offen oder es ist zu viel bezahlt. Der Abgleich meldet das per Telegram, wenn er die Zahlung überträgt, also einmal pro Zahlung.
 - Verschwindet eine Zahlung in CashCtrl, wird sie in Moco nicht gelöscht, sondern gemeldet.
 - Folgen in Moco: Ausgaben mit Zahlung lassen sich nicht mehr löschen, bezahlte Rechnungen sind gesperrt.
 - **Ab Beginn des Parallelbetriebs darf in Moco keine camt-Datei mehr eingelesen werden.**
 
 ### 9.3 Täglicher Abgleich
 
-1. **Moco → CashCtrl:** alle seit dem letzten Lauf geänderten Ausgaben und Rechnungen (`updated_after`) durch denselben Sync schicken. Das fängt verpasste Webhooks auf.
-2. **CashCtrl → Moco:** Belegliste lesen, bei geänderten Belegen Zahlungen übernehmen und Handkorrekturen erkennen.
+1. **Moco → CashCtrl:** alle seit dem letzten Lauf geänderten Ausgaben und Rechnungen (`updated_after`) durch denselben Sync schicken. Das fängt verpasste Webhooks auf. Belege mit «CashCtrl prüfen» meldet er nicht jede Nacht erneut, ausser Duplikate (5.3).
+2. **CashCtrl → Moco:** Belegliste lesen, bei geänderten Belegen Zahlungen übernehmen. Handkorrekturen sucht er nicht (E6).
 3. **Kontrolle:** doppelte Nummern, Belege mit fehlendem PDF, in Moco gelöschte Belege.
 4. **Fälligkeiten:** offene Einkaufsrechnungen, die in 5 Tagen fällig werden (E7). Gemeldet wird ein Beleg genau 5 Tage vor der Fälligkeit, also einmal.
 5. **Telegram:** eine Zusammenfassung, nur wenn etwas zu tun ist.
@@ -385,6 +388,8 @@ Der Link öffnet den Beleg direkt: `https://<organisation>.cashctrl.com/#order/d
 | Fachlich nicht übernommen (kein Lieferant, kein Konto, Fremdwährung, unbekannter Satz) | ⚠️ |
 | Angelegt, aber unvollständig (PDF, Referenz, Kontokorrent) | ⚠️ |
 | Änderung nicht übernommen (bezahlt, Monat abgeschlossen, Handkorrektur) | ⚠️ |
+| Handkorrektur in CashCtrl ohne Änderung in Moco | keine, nur Log |
+| Total weicht ab, wenn eine Zahlung nach Moco übertragen wird | ⚠️ |
 | Neue IBAN bei bekanntem Lieferanten, Bezugsteuer | ⚠️ |
 | Zusatzinfo ohne QR- und ohne RF-Referenz (7.3) | ⚠️ |
 | Fehler ohne Aussicht auf Wiederholung | ❌ |
@@ -525,7 +530,7 @@ Das Geschäftsjahr 2027 ist in der Testorganisation angelegt. CashCtrl hat es da
 | E3 | Test-Filter auch für Bexio | entschieden 29.12.2026: ja, als erster PR |
 | E4 | synchron oder Warteschlange | offen bis T10, Empfehlung synchron |
 | E5 | Schutz vor doppelten Belegen | entschieden 29.12.2026: keine Sperre, Kontrolle vor und nach dem Schreiben und jede Nacht. Kein Redis |
-| E6 | Handkorrekturen in CashCtrl | entschieden 29.12.2026: bleiben, werden gemeldet. Erkannt über die Felder `moco-id` und `sync-hash` |
+| E6 | Handkorrekturen in CashCtrl | entschieden 29.12.2026: bleiben. Angepasst 30.12.2026: gemeldet erst bei einem Konflikt mit einer Änderung aus Moco, sonst nur ein abweichendes Total. Erkannt über die Felder `moco-id` und `sync-hash` |
 | E7 | Zahlungsdatei | entschieden 29.12.2026: von Hand, mit Erinnerung per Telegram |
 | E8 | Personen | entschieden 29.12.2026: nur Firmen mit Belegen |
 | E9 | Labels | entschieden 29.12.2026: «CashCtrl», «CashCtrl prüfen», echte Zahlung statt «Paid» |

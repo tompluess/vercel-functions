@@ -287,7 +287,45 @@ def test_supplier_of_a_paid_document_cannot_change(synced):
 
 # --- corrections by hand -------------------------------------------------------------
 
-def test_correction_in_cashctrl_wins_and_is_reported(synced):
+def test_correction_alone_is_silent(synced):
+    synced.order["items"][0]["accountId"] = ACCOUNTS["4000"]
+    assert synced.sync()["action"] == "settled"
+    # Someone saves the purchase in Moco without changing what is synced.
+    synced.moco.purchase["service_period_from"] = "2027-01-01"
+    synced.sync()
+    assert synced.cc.writes == synced.telegram == synced.moco.comments == []
+    assert synced.tags == ["CashCtrl"]
+
+
+def test_correction_is_silent_even_if_the_document_is_read(synced):
+    """«CashCtrl prüfen» for another reason must not turn it into a conflict."""
+    synced.order["items"][0]["accountId"] = ACCOUNTS["4000"]
+    synced.moco.purchase["tags"] = ["CashCtrl prüfen"]
+    assert synced.sync()["action"] == "unchanged"
+    assert synced.cc.writes == synced.telegram == []
+    assert synced.order["items"][0]["accountId"] == ACCOUNTS["4000"]
+    assert synced.tags == ["CashCtrl"]
+
+
+def test_corrected_document_whose_supplier_gets_a_moco_number(synced):
+    synced.order["items"][0]["accountId"] = ACCOUNTS["4000"]
+    synced.moco.company["identifier"] = "K0042"
+    assert synced.sync()["action"] == "unchanged"
+    assert synced.cc.writes == synced.telegram == []
+
+
+def test_conflict_is_solved_by_taking_the_change_in_moco_back(synced):
+    synced.order["items"][0]["accountId"] = ACCOUNTS["4000"]
+    synced.sync(changes={"title": "Neu"})
+    assert synced.tags == ["CashCtrl prüfen"]
+    synced.clear()
+    synced.sync(changes={"title": "Büromaterial.pdf"})
+    assert synced.tags == ["CashCtrl"]
+    assert synced.moco.comments[0].startswith("Erledigt")
+    assert synced.cc.writes == synced.telegram == []
+
+
+def test_change_in_moco_after_a_correction_is_a_conflict(synced):
     synced.order["items"][0]["accountId"] = ACCOUNTS["4000"]
     result = synced.sync(changes={"title": "Neu"})
     assert result["action"] == "kept"
@@ -306,7 +344,7 @@ def test_solved_once_moco_agrees(synced):
                                   "items": [item(account="4000")]})
     assert result["action"] == "unchanged"
     assert synced.tags == ["CashCtrl"]
-    assert synced.moco.comments[0].startswith("Abweichung behoben")
+    assert synced.moco.comments[0].startswith("Erledigt")
     # The checksum was renewed, so the next change goes through.
     assert synced.sync(changes={"title": "Neu"})["action"] == "updated"
 
@@ -420,7 +458,7 @@ def test_solved_after_one_was_deleted(synced):
     synced.clear()
     synced.sync()
     assert synced.tags == ["CashCtrl"]
-    assert synced.moco.comments[0].startswith("Abweichung behoben")
+    assert synced.moco.comments[0].startswith("Erledigt")
 
 
 def test_paid_document_of_the_previous_year_is_found(synced):
