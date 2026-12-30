@@ -100,7 +100,7 @@ Keeps CashCtrl purchase documents in line with Moco purchases. Specified in [`sp
 The same for Moco invoices and CashCtrl sales documents. No webhook points to it yet.
 
 - Carried over once sent, and kept up to date afterwards (`sent`, `overdue`, `partially_paid`, `paid`).
-- The revenue account comes from the project's labels, as for Bexio. Without a matching label it's 3210, with a Telegram message.
+- The revenue account comes from the project's labels, as for Bexio. The label `Systemdienstleistung` on the invoice itself takes precedence (3050). Without a matching label it's 3210, with a Telegram message.
 - Moco's gross total is split over the items, so the document always matches what the customer has to pay. Invoices with deductions become a single line.
 - When an invoice changes, its PDF is replaced.
 - Cancelled invoices and negative totals are reported; the credit note is entered in CashCtrl by hand.

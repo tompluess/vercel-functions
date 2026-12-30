@@ -83,7 +83,8 @@ def test_items_that_do_not_add_up_are_reported():
 
 @pytest.mark.parametrize("labels, tags, account, article", [
     (("Stromproduktion",), [], "3010", "STROM"),
-    (("Stromproduktion",), ["Systemdienstleistung"], "3010", "SDL"),
+    (("Stromproduktion",), ["Systemdienstleistung"], "3050", "SDL"),
+    ((), ["Systemdienstleistung"], "3050", "SDL"),
     (("Systemdienstleistung",), [], "3050", "SDL"),
     (("Energie-Management",), [], "3410", ""),
     (("Stromproduktion", "Auftrag"), [], "3210", "PV")])

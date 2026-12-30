@@ -284,7 +284,7 @@ Heute fällt ein unbekanntes Konto still auf 4000 zurück. Neu wird der Beleg ge
 - Übernommen werden `sent`, `overdue`, `partially_paid` und `paid`. Heute gehen Änderungen verloren, sobald eine Rechnung überfällig ist.
 - Kunde ist die Firma der Rechnung (`customer_id`), nicht der Kunde des Projekts. Das deckt auch Rechnungen ohne Projekt ab.
 - **Positionen:** alle Moco-Positionen vom Typ `item`, ohne optionale. Titel, Texte und Zwischentotale werden nicht übernommen, das Original-PDF hängt am Beleg. **Rechnungen mit Abzügen** (negative Positionen, z. B. Akonto) werden zu einer einzigen Position mit dem Rechnungstitel: Ob CashCtrl negative Positionen annimmt, ist nicht getestet, und Konto und Steuercode sind ohnehin gleich.
-- **Erlöskonto:** wie heute aus den Projekt-Labels, für alle Positionen gleich. Ohne passendes Label gilt 3210 mit einer Telegram-Meldung, einmal pro Rechnung. Dasselbe gilt für Rechnungen ohne gültige RF-Referenz.
+- **Erlöskonto:** wie heute aus den Projekt-Labels, für alle Positionen gleich. Trägt die Rechnung selbst das Label «Systemdienstleistung», gilt 3050, unabhängig vom Projekt (entschieden am 30.12.2026, nur für CashCtrl). Ohne passendes Label gilt 3210 mit einer Telegram-Meldung, einmal pro Rechnung. Dasselbe gilt für Rechnungen ohne gültige RF-Referenz.
 - **Artikel:** passend zum Erlöskonto, wo einer existiert. Für 3410 und 3480 gibt es keinen, dort bleibt die Position ohne Artikel.
 - **Steuercode:** 8.1% → UN1, 0% → UNO. Andere Sätze werden gemeldet.
 - **Beträge:** Moco rechnet netto und rundet das Total auf 5 Rappen. Der Sync verteilt das Moco-Total brutto auf die Positionen, der letzte Rappen geht an die grösste. So stimmt das Total immer, ohne Rundungskonto. Rabatte sind darin enthalten.
@@ -540,7 +540,7 @@ Alle in der Testorganisation, jeder Schreibzugriff erst nach OK.
 | T11 | Lösen Label und Zahlung über die Moco-API einen Webhook aus? Kommt einer, wenn eine Rechnung überfällig wird? | 9.4, E15 | Label an Ausgaben: kein Webhook beobachtet (30.12.2026). Ein nachträglich angehängtes PDF löst auch keinen aus, es kommt mit der nächsten Änderung oder dem täglichen Abgleich. Zahlung und Rechnungen offen |
 | T12 | Labels an Rechnungen und gesperrten Rechnungen setzen | 9.1 | Ausgaben ja (30.12.2026), Rechnungen offen |
 | T13 | Ausgaben-Sync gegen die Testorganisation: PDF, Referenz nach einer Änderung, Wechsel des Lieferanten, Total bei Bezugsteuer, Privatzahlung | 7.1, 7.3, 7.4 | 30.12.2026: alles in Ordnung ausser Bezugsteuer (7.1). Neuer Beleg 2.6 bis 4.1 s ohne die Aufrufe an Moco, 19 bis 27 Aufrufe; Änderung 15 bis 20; ohne Änderung 2. Danach mit echten Webhooks geprüft: Anlegen, Änderung, IBAN von Hand geändert und wieder angeglichen, Löschung |
-| T14 | Rechnungs-Sync gegen die Testorganisation: Artikel am Beleg (bleiben Konto und Text?), PDF nach einer Änderung, negative Positionen | 7.2, 7.4 | offen. Der Probelauf ohne Schreiben setzt 85 Rechnungen von 2026 um. 79 davon verglichen: 73 gleich wie der Import, 6 weichen nur wegen Einzelentscheiden beim Import ab (30.12.2026) |
+| T14 | Rechnungs-Sync gegen die Testorganisation: Artikel am Beleg (bleiben Konto und Text?), PDF nach einer Änderung, negative Positionen | 7.2, 7.4 | offen. Der Probelauf ohne Schreiben setzt 85 Rechnungen von 2026 um. 79 davon verglichen: 76 gleich wie der Import, 3 weichen nur wegen Einzelentscheiden beim Import ab (30.12.2026) |
 
 T11 und T12 schreiben in Moco, an Belegen mit Label «Test». Vorher muss E3 umgesetzt sein.
 

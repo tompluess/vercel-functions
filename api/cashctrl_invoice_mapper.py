@@ -25,8 +25,9 @@ from api.cashctrl_order import (
 )
 from api.cashctrl_person_service import person_number
 from api.cashctrl_tax_code_resolver import CashCtrlTaxCodeResolver
+from api.moco_feedback_service import has_tag
 from api.payment_details import creditor_reference
-from api.revenue_account_resolver import revenue_account
+from api.revenue_account_resolver import RevenueAccount, revenue_account
 
 CENT = Decimal("0.01")
 # Moco rounds the total, never by more than this.
@@ -37,7 +38,10 @@ _ARTICLE_BY_ACCOUNT = {
     "3010": "STROM", "3020": "EV", "3030": "ZEV", "3050": "SDL",
     "3200": "MAT", "3210": "PV", "3220": "AC", "3400": "DL", "3450": "WART",
     "6961": "ZINS"}
+# A label on the invoice itself. Such invoices belong to projects labelled
+# «Stromproduktion», whose other invoices go to 3010.
 ANCILLARY_SERVICE_TAG = "Systemdienstleistung"
+ANCILLARY_SERVICE_ACCOUNT_NO = "3050"
 
 
 @dataclass(frozen=True)
@@ -73,7 +77,7 @@ class CashCtrlInvoiceMapper:
         if reasons:
             raise NotTransferable(reasons)
 
-        account = revenue_account((project or {}).get("labels") or [])
+        account = _account(invoice, project)
         reference = creditor_reference(invoice.get("creditor_reference"))
         order = CashCtrlOrder(
             kind=SALES_INVOICE,
@@ -86,7 +90,7 @@ class CashCtrlInvoiceMapper:
                 account_no=account.number,
                 name=name[:LINE_NAME_MAX_CHARS].strip(),
                 amount=money(amount), tax_code=tax_code,
-                article_nr=_article(account.number, invoice))
+                article_nr=_ARTICLE_BY_ACCOUNT.get(account.number, ""))
                 for name, amount in amounts),
             reference=reference)
 
@@ -140,8 +144,7 @@ def _title(invoice: dict) -> str:
     return one_line(invoice.get("title")) or invoice["identifier"]
 
 
-def _article(account_no: str, invoice: dict) -> str:
-    if account_no == "3010" and ANCILLARY_SERVICE_TAG in (
-            invoice.get("tags") or []):
-        return "SDL"
-    return _ARTICLE_BY_ACCOUNT.get(account_no, "")
+def _account(invoice: dict, project: dict | None) -> RevenueAccount:
+    if has_tag(invoice, ANCILLARY_SERVICE_TAG):
+        return RevenueAccount(ANCILLARY_SERVICE_ACCOUNT_NO, False)
+    return revenue_account((project or {}).get("labels") or [])
