@@ -11,13 +11,13 @@ Match rules (see `reference/SPEC_kommission_project_resolution.md`):
 1. **Exact normalized match** wins first.
 2. Falls back to **substring** matching either direction (OCR ⊂ key or
    key ⊂ OCR, alnum-collapsed) — catches cases where one full string
-   sits inside the other (e.g. `#Haldenweg12_Jegensdorf` ⊂
-   `PVAHaldenweg12_Jegensdorf`).
+   sits inside the other (e.g. `#Birkenweg12_Testikon` ⊂
+   `PVABirkenweg12_Testikon`).
 3. Then **token-overlap**: both sides tokenized on non-alphanumeric
    boundaries, tokens of length ≥ `MIN_TOKEN_LEN` kept; any shared
    token counts as a match. Catches noisy cases where neither full
    string sits inside the other but they share a distinctive fragment
-   like an address (`Stroppelstrasse19`). Short tokens (`abc`, `123`,
+   like an address (`Ahornstrasse19`). Short tokens (`abc`, `123`,
    `ag`) are filtered out to avoid pathological false positives. Only
    fires when the substring tier found nothing — substring's stricter
    contiguity signal beats incidental token overlap.
@@ -31,9 +31,9 @@ Normalization strips **all non-alphanumeric characters** (whitespace,
 punctuation, `#`, `_`, `-`, `/`) and case-folds. Umlauts (ü, ö, …) are
 preserved. This is more aggressive than a plain trim/casefold because
 Moco-side Kommissions and supplier-bill renderings routinely differ on
-exactly those filler characters — e.g. project `#Haldenweg12_Jegensdorf`
-vs OCR'd `PVA Haldenweg 12_Jegensdorf`. With aggressive normalization
-both collapse to `haldenweg12jegensdorf` / `pvahaldenweg12jegensdorf`
+exactly those filler characters — e.g. project `#Birkenweg12_Testikon`
+vs OCR'd `PVA Birkenweg 12_Testikon`. With aggressive normalization
+both collapse to `birkenweg12testikon` / `pvabirkenweg12testikon`
 and the substring tier hits.
 
 Kept as a separate collaborator (one-class-per-file) so the production
@@ -183,8 +183,8 @@ class MocoProjectResolver:
 
         # Token-overlap is the last-resort tier. We extract tokens from
         # the *raw* OCR string so word boundaries are preserved — that's
-        # what makes "Stroppelstrasse19" pop out of
-        # "...AB 2025-2013338, Stroppelstrasse19_Untersiggenthal".
+        # what makes "Ahornstrasse19" pop out of
+        # "...AB 2025-1234567, Ahornstrasse19_Obertestikon".
         token_candidates: list[dict] = []
         token_seen: set = set()
         for tok in _tokens(raw, min_len=self.MIN_TOKEN_LEN):

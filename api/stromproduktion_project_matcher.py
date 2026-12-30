@@ -2,7 +2,7 @@
 "Stromproduktion" Moco project.
 
 An EVU (local energy supplier, e.g. CKW) production credit note carries an
-`Objekt` line (e.g. "Produktion PVA HEIV Meierhofweg 10") and an OCR'd
+`Objekt` line (e.g. "Produktion PVA XYZ Musterhofweg 10") and an OCR'd
 supplier name (e.g. "CKW AG"). The matching Moco project is tagged
 `Stromproduktion` and its `customer` is that same EVU — but *not* the same
 Moco company record the supplier matcher linked: Moco can hold two separate
@@ -29,18 +29,18 @@ Three tiers, modeled on `SmartmeProjectMatcher`:
 3. **Best-token-overlap** between the OCR'd `Objekt` and each surviving
    candidate's project `name` (`MIN_TOKEN_LEN=1`, same rationale as
    `SmartmeProjectMatcher` — bare house numbers disambiguate neighbouring
-   installations of the same EVU, e.g. "Meierhofweg" + "10"). Unique max →
+   installations of the same EVU, e.g. "Musterhofweg" + "10"). Unique max →
    matched; a tie → ambiguous; no overlap → `no_match`.
 
    Tokenization here deliberately does NOT reuse `moco_project_resolver`'s
    plain `_tokens` (which only splits on non-alphanumerics): Moco's
    Contracting-project names are compact identifiers that fuse the street
-   and house number with no separator (`"Meierhofweg10_Emmen"`), while
+   and house number with no separator (`"Musterhofweg10_Musterwil"`), while
    OCR'd Objekt text from an EVU statement spaces them
-   (`"Meierhofweg 10"`) — verified live on draft `3143995` against project
-   `Meierhofweg10_Emmen Contracting/Einspeisung`. Plain non-alphanumeric
-   splitting would tokenize these as `"meierhofweg10"` vs
-   `"meierhofweg"`+`"10"` and find zero overlap. `_addr_tokens` below
+   (`"Musterhofweg 10"`) — verified live on draft `3143995` against project
+   `Musterhofweg10_Musterwil Contracting/Einspeisung`. Plain non-alphanumeric
+   splitting would tokenize these as `"musterhofweg10"` vs
+   `"musterhofweg"`+`"10"` and find zero overlap. `_addr_tokens` below
    additionally splits at letter/digit boundaries so both sides agree.
 
 A blank/unresolvable `Objekt` → `empty` (nothing to disambiguate on, same
@@ -95,7 +95,7 @@ def _core_tokens(name: str | None) -> frozenset[str]:
 
 # Zero-width boundary between a letter run and a digit run (either
 # direction) — see the module docstring for why this is needed (Moco's
-# "Meierhofweg10" vs OCR's "Meierhofweg 10").
+# "Musterhofweg10" vs OCR's "Musterhofweg 10").
 _ADDR_BOUNDARY_RE = re.compile(r"(?<=[^\W\d_])(?=\d)|(?<=\d)(?=[^\W\d_])",
                                flags=re.UNICODE)
 _ADDR_SPLIT_RE = re.compile(r"[\W_]+", flags=re.UNICODE)

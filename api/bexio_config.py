@@ -86,7 +86,7 @@ def manual_bank_account_id(moco_user_firstname: str | None) -> int:
     Read from `BEXIO_MANUAL_BANK_MAP` env var (JSON object). Use a `default`
     key for the catch-all bank id:
 
-        BEXIO_MANUAL_BANK_MAP='{"default": 3, "Michael": 5, "Romain": 4}'
+        BEXIO_MANUAL_BANK_MAP='{"default": 10, "Anna": 11, "Max": 12}'
 
     If the env var is missing or malformed, falls back to BANK_ACCOUNT_ID so
     bill creation still works (with the wrong account, which is recoverable

@@ -68,8 +68,7 @@ class BrevoAPI:
         perspective the desired post-condition (contact-in-list) already holds,
         so we map that 400 to a successful idempotent return rather than
         propagating an exception that would log a noisy traceback on every
-        re-sync of an already-known contact (seen in prod for
-        ev.aschwanden@gmail.com).
+        re-sync of an already-known contact (seen in prod).
 
         Any other 4xx/5xx is propagated so the endpoint can map it (a 4xx →
         Telegram alert + 200 ok=false; a 5xx → 502 so Moco retries).

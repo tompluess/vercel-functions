@@ -17,7 +17,7 @@ FIXTURES_DIR = Path(__file__).parent / "fixtures"
 TEST_ENV = {
     "MOCO_WEBHOOK_SECRET": "test_secret",
     "MOCO_SUBDOMAIN": "solar",
-    "MOCO_USER_ID_FILTER": "933719334",
+    "MOCO_USER_ID_FILTER": "100000001",
     "MOCO_TARGET_SUBDOMAIN": "skyr",
     "MOCO_TARGET_API_KEY": "test_api_key",
     "MOCO_TARGET_COMPANY_ID": "761404231",
@@ -30,7 +30,7 @@ TEST_ENV = {
     "BREVO_API_KEY": "test_brevo_key",
     "BREVO_LIST_ID": "5",
     "TELEGRAM_BOT_TOKEN": "test_bot_token",
-    "TELEGRAM_CHAT_ID": "-1002342319319",
+    "TELEGRAM_CHAT_ID": "-1001234567890",
 }
 
 

@@ -305,12 +305,12 @@ def test_no_file_url_alert_includes_subject_and_sender():
     s = build_service(telegram=tg)
     s.process("create", {
         "id": 3001069,
-        "title": "Rechnung Nr. 80572997",
-        "email_from": "rechnung@sonepar.ch",
+        "title": "Rechnung Nr. 80123456",
+        "email_from": "rechnung@lieferant.example",
     })
     msg = tg.messages[0]
-    assert "Betreff: Rechnung Nr. 80572997" in msg
-    assert "Absender: rechnung@sonepar.ch" in msg
+    assert "Betreff: Rechnung Nr. 80123456" in msg
+    assert "Absender: rechnung@lieferant.example" in msg
 
 
 def test_no_file_url_alert_omits_missing_context_lines():
@@ -365,7 +365,7 @@ def test_no_file_url_without_notification_subject_still_alerts():
     purchases = FakePurchaseClient()
     s = build_service(telegram=tg, purchases=purchases)
     result = s.process("create",
-                       {"id": 3001069, "title": "Rechnung Nr. 80572997"})
+                       {"id": 3001069, "title": "Rechnung Nr. 80123456"})
     assert result == {"skipped": "no_file_url", "draft_id": 3001069}
     assert purchases.deleted_drafts == []
     assert len(tg.messages) == 1
@@ -388,12 +388,12 @@ def test_no_draft_id_alert_includes_context_when_present():
     tg = FakeTelegram()
     s = build_service(telegram=tg)
     s.process("create", {
-        "title": "Aircondition - Rechnung 80572997",
-        "email_from": "info@digitec.ch",
+        "title": "Aircondition - Rechnung 80123456",
+        "email_from": "info@digitec.example",
     })
     msg = tg.messages[0]
-    assert "Betreff: Aircondition - Rechnung 80572997" in msg
-    assert "Absender: info@digitec.ch" in msg
+    assert "Betreff: Aircondition - Rechnung 80123456" in msg
+    assert "Absender: info@digitec.example" in msg
 
 
 def test_process_runs_when_no_telegram_configured():
@@ -503,8 +503,8 @@ def test_draft_user_id_propagates_to_created_purchase():
     purchases = FakePurchaseClient()
     s = build_service(purchases=purchases)
     s.process("create", {"id": 3001069, "file_url": "https://x/y.pdf",
-                          "user": {"id": 933719334, "firstname": "Tom"}})
-    assert purchases.creates[0]["user_id"] == 933719334
+                          "user": {"id": 100000001, "firstname": "Max"}})
+    assert purchases.creates[0]["user_id"] == 100000001
 
 
 def test_draft_without_user_omits_user_id():
@@ -529,7 +529,7 @@ def test_already_paid_by_card_sets_credit_card_and_drops_payment_fields():
         # MUST be suppressed on the credit_card branch.
         iban="CH4431999123000889012",
         qr_reference="210000000003139471430009017",
-        creditor_reference="RF43R0032202606070",
+        creditor_reference="RF25R0012345678970",
         due_date="2026-06-11",
         payment_purpose="Tankstelle / Visa",
     )
@@ -558,7 +558,7 @@ def test_creditor_reference_lands_in_purchase_reference_field():
         # Non-QR IBAN — plain bank_transfer path.
         iban="CH9300762011623852957",
         qr_reference=None,
-        creditor_reference="RF87R0032202606070000000",
+        creditor_reference="RF86R0012345678970000000",
         payment_purpose="Rechnung Mai 2026",
     )
     purchases = FakePurchaseClient()
@@ -566,7 +566,7 @@ def test_creditor_reference_lands_in_purchase_reference_field():
     s.process("create", {"id": 1, "file_url": "https://x/y.pdf"})
     payload = purchases.creates[0]
     assert payload["payment_method"] == "bank_transfer"
-    assert payload["reference"] == "RF87R0032202606070000000"
+    assert payload["reference"] == "RF86R0012345678970000000"
     # info still carries the human-readable Zahlungszweck, untouched.
     assert payload["info"] == "Rechnung Mai 2026"
 
@@ -579,14 +579,14 @@ def test_creditor_reference_in_payment_purpose_is_stripped_from_info():
     invoice = make_invoice(
         iban="CH9300762011623852957",
         qr_reference=None,
-        creditor_reference="RF87R0032202606070000000",
-        payment_purpose="RF87 R003 2202 6060 7000 0000 Rechnung Mai",
+        creditor_reference="RF86R0012345678970000000",
+        payment_purpose="RF86 R001 2345 6789 7000 0000 Rechnung Mai",
     )
     purchases = FakePurchaseClient()
     s = build_service(ocr=FakeOcr(result=invoice), purchases=purchases)
     s.process("create", {"id": 1, "file_url": "https://x/y.pdf"})
     payload = purchases.creates[0]
-    assert payload["reference"] == "RF87R0032202606070000000"
+    assert payload["reference"] == "RF86R0012345678970000000"
     assert payload["info"] == "Rechnung Mai"
 
 
@@ -595,7 +595,7 @@ def test_qr_reference_takes_priority_over_creditor_reference_on_qr_iban():
     reference is the canonical Swiss QR-bill signal."""
     invoice = make_invoice(
         # QR-IBAN from the happy-path fixture.
-        creditor_reference="RF87R0032202606070000000",
+        creditor_reference="RF86R0012345678970000000",
     )
     purchases = FakePurchaseClient()
     s = build_service(ocr=FakeOcr(result=invoice), purchases=purchases)
@@ -618,16 +618,16 @@ def test_draft_reference_with_scor_overrides_ocr_creditor_reference():
     purchases = FakePurchaseClient()
     s = build_service(ocr=FakeOcr(result=invoice), purchases=purchases)
     s.process("create", {"id": 1, "file_url": "https://x/y.pdf",
-                          "reference": "RF87 R003 2202 6060 7000 0000"})
+                          "reference": "RF86 R001 2345 6789 7000 0000"})
     payload = purchases.creates[0]
-    assert payload["reference"] == "RF87R0032202606070000000"
+    assert payload["reference"] == "RF86R0012345678970000000"
 
 
 def test_qr_iban_with_qr_reference_uses_qr_esr_payment_method():
     """Explicit check that QR-IBAN (IID in 30000-31999) + qr_reference
     together produce bank_transfer_swiss_qr_esr with the reference set."""
-    # IID 30005 → QR-IBAN, also passes mod-97 (account 4248006030AB).
-    invoice = make_invoice(iban="CH56300054248006030AB")
+    # IID 31999 → QR-IBAN, also passes mod-97 (account 1234567890AB).
+    invoice = make_invoice(iban="CH22319991234567890AB")
     purchases = FakePurchaseClient()
     s = build_service(ocr=FakeOcr(result=invoice), purchases=purchases)
     s.process("create", {"id": 1, "file_url": "https://x/y.pdf"})
@@ -639,17 +639,17 @@ def test_qr_iban_with_qr_reference_uses_qr_esr_payment_method():
 def test_draft_iban_overrides_ocr_iban():
     """Moco's email-import populates `iban` on the draft from its
     QR-bill parser, which is more reliable than vision-OCR — observed:
-    Sonnet mangles alphanumeric Swiss IBANs (the real
-    'CH22 3000 00DE 1611 6572 0' read as 'CH3909000000161165720').
+    Sonnet mangles alphanumeric Swiss IBANs (an original
+    'CH20 3199 90DE 1234 5678 9' read as 'CH1709999000123456789').
     The draft's IBAN takes precedence."""
     # OCR returns an IBAN that happens to pass mod-97 but is wrong.
-    invoice = make_invoice(iban="CH3909000000161165720")
+    invoice = make_invoice(iban="CH1709999000123456789")
     purchases = FakePurchaseClient()
     s = build_service(ocr=FakeOcr(result=invoice), purchases=purchases)
     s.process("create", {"id": 1, "file_url": "https://x/y.pdf",
-                          "iban": "CH22300000DE161165720"})   # real QR-IBAN
+                          "iban": "CH20319990DE123456789"})   # valid QR-IBAN
     payload = purchases.creates[0]
-    assert payload["iban"] == "CH22300000DE161165720"
+    assert payload["iban"] == "CH20319990DE123456789"
     # Draft's QR-IBAN + OCR's qr_reference → QR-ESR payment method
     assert payload["payment_method"] == "bank_transfer_swiss_qr_esr"
 
@@ -661,8 +661,8 @@ def test_draft_iban_with_spaces_is_normalized():
     purchases = FakePurchaseClient()
     s = build_service(ocr=FakeOcr(result=invoice), purchases=purchases)
     s.process("create", {"id": 1, "file_url": "https://x/y.pdf",
-                          "iban": "CH22 3000 00DE 1611 6572 0"})
-    assert purchases.creates[0]["iban"] == "CH22300000DE161165720"
+                          "iban": "CH20 3199 90DE 1234 5678 9"})
+    assert purchases.creates[0]["iban"] == "CH20319990DE123456789"
 
 
 def test_invalid_draft_iban_does_not_override_ocr():
@@ -672,9 +672,9 @@ def test_invalid_draft_iban_does_not_override_ocr():
     invoice = make_invoice(iban="CH4431999123000889012")   # OCR has a valid one
     purchases = FakePurchaseClient()
     s = build_service(ocr=FakeOcr(result=invoice), purchases=purchases)
-    # The draft IBAN below has a wrong check digit (00 instead of 22).
+    # The draft IBAN below has a wrong check digit (00 instead of 20).
     s.process("create", {"id": 1, "file_url": "https://x/y.pdf",
-                          "iban": "CH0030000 0DE161165720"})
+                          "iban": "CH0031999 0DE123456789"})
     assert purchases.creates[0]["iban"] == "CH4431999123000889012"
 
 
@@ -1387,7 +1387,7 @@ def test_two_comments_posted_when_draft_has_email_fields():
     s.process("create", {
         "id": 3001069,
         "file_url": "https://x/y.pdf",
-        "email_from": "rechnung@sonepar.ch",
+        "email_from": "rechnung@lieferant.example",
         "email_body": "Sehr geehrte Damen und Herren,\nbitte Rechnung im Anhang.",
     })
     assert len(purchases.comments) == 2
@@ -1396,11 +1396,11 @@ def test_two_comments_posted_when_draft_has_email_fields():
     pid_2, ocr_text = purchases.comments[1]
     assert pid_1 == pid_2  # both posted on the same new purchase
     assert "📧 Email-Quelle" in email_text
-    assert "rechnung@sonepar.ch" in email_text
+    assert "rechnung@lieferant.example" in email_text
     assert "<pre>" in email_text and "</pre>" in email_text
     # Email-content does NOT leak into the OCR comment, and vice versa.
     assert "📧" not in ocr_text
-    assert "rechnung@sonepar.ch" not in ocr_text
+    assert "rechnung@lieferant.example" not in ocr_text
     assert "🤖 OCR-Extraktion" in ocr_text
     assert "FLYERALARM" in ocr_text   # OCR fields still in the OCR comment
 
@@ -1424,12 +1424,12 @@ def test_email_only_comment_present_with_only_email_from():
     s = build_service(purchases=purchases)
     s.process("create", {
         "id": 1, "file_url": "https://x/y.pdf",
-        "email_from": "rechnung@sonepar.ch",
+        "email_from": "rechnung@lieferant.example",
     })
     assert len(purchases.comments) == 2
     _, email_text = purchases.comments[0]
     assert "📧 Email-Quelle" in email_text
-    assert "rechnung@sonepar.ch" in email_text
+    assert "rechnung@lieferant.example" in email_text
     assert "<pre>" not in email_text   # no body → no pre block
 
 
@@ -1441,8 +1441,8 @@ def test_html_email_body_is_sanitized_to_moco_tags_not_wrapped_in_pre():
     structure is preserved."""
     html_body = (
         '<div><div>---------- Weitergeleitete Nachricht ----------<br>'
-        '<strong>Von:</strong> verkauf_ro@sonepar.ch'
-        '<br><strong>Betreff:</strong> Rechnung 9001769113</div>'
+        '<strong>Von:</strong> verkauf@lieferant.example'
+        '<br><strong>Betreff:</strong> Rechnung 9001234567</div>'
         '<div>Sehr geehrte Damen und Herren<br><br>'
         'Als Anlage erhalten Sie die gewünschte Rechnung.</div></div>'
     )
@@ -1450,7 +1450,7 @@ def test_html_email_body_is_sanitized_to_moco_tags_not_wrapped_in_pre():
     s = build_service(purchases=purchases)
     s.process("create", {
         "id": 1, "file_url": "https://x/y.pdf",
-        "email_from": "thomas.pluess@gmail.com",
+        "email_from": "max.mueller@example.com",
         "email_body": html_body,
     })
     _, email_text = purchases.comments[0]
@@ -1539,12 +1539,12 @@ def test_html_detection_doesnt_misfire_on_plain_text_with_angle_brackets():
     s.process("create", {
         "id": 1, "file_url": "https://x/y.pdf",
         "email_from": "x@y",
-        "email_body": "Contact: <verkauf@sonepar.ch> for orders < 5%",
+        "email_body": "Contact: <verkauf@lieferant.example> for orders < 5%",
     })
     _, text = purchases.comments[0]
     # Plain-text branch (<pre>) kicks in; values are html-escaped.
     assert "<pre>" in text
-    assert "&lt;verkauf@sonepar.ch&gt;" in text
+    assert "&lt;verkauf@lieferant.example&gt;" in text
     assert "&lt; 5%" in text
 
 
@@ -1826,11 +1826,11 @@ def test_moco_4xx_alert_includes_subject_and_sender():
         "id": 3001069,
         "file_url": "https://x/y.pdf",
         "title": "WG: Rechnung Müller GmbH",
-        "email_from": "buchhaltung@meier-ag.ch",
+        "email_from": "buchhaltung@meier-ag.example",
     })
     msg = tg.messages[0]
     assert "Betreff: WG: Rechnung Müller GmbH" in msg
-    assert "Absender: buchhaltung@meier-ag.ch" in msg
+    assert "Absender: buchhaltung@meier-ag.example" in msg
     # Detail line is preserved below the context lines.
     assert "ist bereits vergeben" in msg
 
@@ -1866,9 +1866,9 @@ def test_comment_failure_does_not_undo_create():
 
 # --- project assignment (Kommission -> project) -----------------------------
 
-PROJECT_HALDENWEG = {"id": 23345545, "name": "Sanierung Haldenweg",
+PROJECT_BIRKENWEG = {"id": 23345545, "name": "Sanierung Birkenweg",
                      "custom_properties": {"Kommission":
-                                            "#Haldenweg12_Jegensdorf"}}
+                                            "#Birkenweg12_Testikon"}}
 
 
 def _resolver_with(*projects):
@@ -1878,11 +1878,11 @@ def _resolver_with(*projects):
 def test_assign_runs_with_fixed_params_when_resolver_matches():
     """Single-item purchase + Kommission resolves uniquely → one
     assign_to_project call with the fixed param contract."""
-    ocr = FakeOcr(result=make_invoice(commission="PVA Haldenweg 12_Jegensdorf"))
+    ocr = FakeOcr(result=make_invoice(commission="PVA Birkenweg 12_Testikon"))
     purchases = FakePurchaseClient()
     s = build_service(
         purchases=purchases, ocr=ocr,
-        project_resolver=_resolver_with(PROJECT_HALDENWEG),
+        project_resolver=_resolver_with(PROJECT_BIRKENWEG),
     )
     result = s.process("create", {"id": 1, "file_url": "https://x/y.pdf"})
     assert len(purchases.assigns) == 1
@@ -1896,7 +1896,7 @@ def test_assign_runs_with_fixed_params_when_resolver_matches():
     assert call["expense_id"] is None
     # And the response surfaces what we resolved to.
     assert result["assigned_project_id"] == 23345545
-    assert result["assigned_project_name"] == "Sanierung Haldenweg"
+    assert result["assigned_project_name"] == "Sanierung Birkenweg"
 
 
 def test_assign_skipped_when_no_resolver_wired():
@@ -1915,7 +1915,7 @@ def test_assign_skipped_when_commission_does_not_match():
     purchases = FakePurchaseClient()
     s = build_service(
         purchases=purchases, ocr=ocr,
-        project_resolver=_resolver_with(PROJECT_HALDENWEG),
+        project_resolver=_resolver_with(PROJECT_BIRKENWEG),
     )
     result = s.process("create", {"id": 1, "file_url": "https://x/y.pdf"})
     assert purchases.assigns == []
@@ -1944,7 +1944,7 @@ def test_assign_skipped_when_commission_is_empty():
     purchases = FakePurchaseClient()
     s = build_service(
         purchases=purchases, ocr=ocr,
-        project_resolver=_resolver_with(PROJECT_HALDENWEG),
+        project_resolver=_resolver_with(PROJECT_BIRKENWEG),
     )
     s.process("create", {"id": 1, "file_url": "https://x/y.pdf"})
     assert purchases.assigns == []
@@ -1972,7 +1972,7 @@ def test_category_default_when_no_project_resolved():
 
 
 def test_category_uses_project_aufwandkonto_when_set():
-    project = {"id": 99, "name": "Sanierung Haldenweg",
+    project = {"id": 99, "name": "Sanierung Birkenweg",
                "custom_properties": {"Kommission": "#H12",
                                      "Aufwandkonto": "4500"}}
     ocr = FakeOcr(result=make_invoice(commission="H12"))
@@ -2075,7 +2075,7 @@ def test_category_omitted_when_no_resolver_wired():
 def test_assign_failure_soft_fails_and_enriches_telegram():
     """A 422 on assign_to_project must NOT fail the sync; the warning is
     appended to the OCR-outcome Telegram alert."""
-    ocr = FakeOcr(result=make_invoice(commission="PVA Haldenweg 12_Jegensdorf"))
+    ocr = FakeOcr(result=make_invoice(commission="PVA Birkenweg 12_Testikon"))
     purchases = FakePurchaseClient()
     purchases.assign_errors = [urlerror.HTTPError(
         "https://x", 422, "boom", {}, fp=None,
@@ -2083,7 +2083,7 @@ def test_assign_failure_soft_fails_and_enriches_telegram():
     tg = FakeTelegram()
     s = build_service(
         purchases=purchases, ocr=ocr, telegram=tg,
-        project_resolver=_resolver_with(PROJECT_HALDENWEG),
+        project_resolver=_resolver_with(PROJECT_BIRKENWEG),
     )
     result = s.process("create", {"id": 1, "file_url": "https://x/y.pdf"})
     # Sync still ok; the purchase exists.
@@ -2498,7 +2498,7 @@ def test_ocr_comment_marks_resolved_fields_with_checkmarks():
 
 def test_ocr_comment_marks_unresolved_fields_and_says_why():
     purchases = FakePurchaseClient()  # no suppliers → no company match
-    ocr = FakeOcr(result=make_invoice(supplier_name="Nozomi Luzern GmbH"))
+    ocr = FakeOcr(result=make_invoice(supplier_name="Restaurant Beispiel GmbH"))
     s = _resolved_service(purchases, ocr)
 
     s.process("create", {"id": 1, "file_url": "https://x/y.pdf"})
@@ -2569,10 +2569,10 @@ def test_email_subject_is_never_passed_as_an_operator_subject():
     ocr = FakeOcr(result=make_invoice())
     s = build_service(ocr=ocr)
     s.process("create", {"id": 1, "file_url": "https://x/y.pdf",
-                         "title": "Fwd: Rechnung Bützi 257g",
-                         "email_from": "r.kaelin@pvcontracting.ch",
-                         "user": {"id": 42, "firstname": "Romain",
-                                  "lastname": "Kälin"}})
+                         "title": "Fwd: Rechnung Nr. 257",
+                         "email_from": "a.mueller@example.com",
+                         "user": {"id": 42, "firstname": "Anna",
+                                  "lastname": "Müller"}})
     assert ocr.subjects == [None]
 
 
@@ -2586,12 +2586,12 @@ def test_blank_subject_is_not_forwarded():
 def test_position_title_becomes_the_purchase_and_item_title():
     purchases = FakePurchaseClient()
     s = build_service(purchases=purchases, ocr=FakeOcr(result=make_invoice(
-        position_title="Mittagessen 20.8. — Ligu Lehm",
+        position_title="Mittagessen 20.8. — Restaurant Muster",
         description="Küche (Kassenbon)")))
     s.process("create", {"id": 1, "file_url": "https://x/y.pdf"})
     created = purchases.creates[0]
-    assert created["title"] == "Mittagessen 20.8. — Ligu Lehm"
-    assert created["items"][0]["title"] == "Mittagessen 20.8. — Ligu Lehm"
+    assert created["title"] == "Mittagessen 20.8. — Restaurant Muster"
+    assert created["items"][0]["title"] == "Mittagessen 20.8. — Restaurant Muster"
 
 
 def test_missing_position_title_falls_back_to_description():
@@ -2614,12 +2614,12 @@ def test_manual_upload_gets_a_provenance_comment():
     s = build_service(purchases=purchases, ocr=FakeOcr(result=make_invoice()))
     s.process("create", {"id": 1, "file_url": "https://x/y.pdf",
                          "title": "Mittagessen 20.8.",
-                         "user": {"id": 933633806, "firstname": "Tom",
-                                  "lastname": "Plüss"}})
+                         "user": {"id": 100000003, "firstname": "Max",
+                                  "lastname": "Müller"}})
     comment = purchases.comments[0][1]
     assert "📎 Manueller Upload" in comment
     assert "Mittagessen 20.8." in comment
-    assert "Tom Plüss" in comment
+    assert "Max Müller" in comment
 
 
 def test_email_draft_gets_the_email_comment_not_the_manual_one():
@@ -2627,7 +2627,7 @@ def test_email_draft_gets_the_email_comment_not_the_manual_one():
     s = build_service(purchases=purchases, ocr=FakeOcr(result=make_invoice()))
     s.process("create", {"id": 1, "file_url": "https://x/y.pdf",
                          "title": "Ihr Beleg Rechnung 2026-4022608",
-                         "email_from": "rechnung@ch.krannich-solar.com"})
+                         "email_from": "rechnung@lieferant.example"})
     comment = purchases.comments[0][1]
     assert "📧 Email-Quelle" in comment
     assert "📎 Manueller Upload" not in comment
@@ -2660,7 +2660,7 @@ def test_provenance_comment_failure_does_not_block_the_ocr_comment():
 
 def test_subject_is_html_escaped_in_the_comment():
     assert "&lt;script&gt;" in _format_manual_upload_comment(
-        "<script>alert(1)</script>", "Tom Plüss")
+        "<script>alert(1)</script>", "Max Müller")
 
 
 def test_manual_comment_renders_with_subject_alone():
@@ -2676,22 +2676,22 @@ def test_manual_comment_is_empty_without_either_field():
 # --- supplier-company IBAN fallback -----------------------------------------
 #
 # Live case: solar purchase 4645420. The model mangled a Zahlteil IBAN
-# ending in a letter ("...7001T"), `_normalize_iban` nulled it on the
+# ending in a letter ("...5667T"), `_normalize_iban` nulled it on the
 # checksum, and the IBAN-less purchase made `BexioExpenseSyncService`
 # take its MANUAL branch — which silently skips booking + the outgoing
 # payment. Moco held the correct IBAN on the supplier all along.
 
-SUPPLIER_IBAN = "CH773000523621577001T"   # real, mod-97 valid, QR-IBAN
+SUPPLIER_IBAN = "CH663199922334455667T"   # invented, mod-97 valid, QR-IBAN
 
 
 def test_missing_iban_is_recovered_from_the_supplier_record():
     moco = FakeMoco()
-    moco.suppliers = [{"id": 555, "name": "energiecheck bern ag"}]
-    moco.companies[555] = {"id": 555, "name": "energiecheck bern ag",
+    moco.suppliers = [{"id": 555, "name": "Energieberatung Muster AG"}]
+    moco.companies[555] = {"id": 555, "name": "Energieberatung Muster AG",
                            "iban": SUPPLIER_IBAN}
     purchases = FakePurchaseClient()
     s = build_service(moco=moco, purchases=purchases, ocr=FakeOcr(
-        result=make_invoice(supplier_name="energiecheck bern ag", iban=None)))
+        result=make_invoice(supplier_name="Energieberatung Muster AG", iban=None)))
 
     s.process("create", {"id": 1, "file_url": "https://x/y.pdf"})
 
@@ -2718,7 +2718,7 @@ def test_malformed_supplier_iban_is_rejected_too():
     through the same mod-97 gate as the model's."""
     moco = FakeMoco()
     moco.suppliers = [{"id": 555, "name": "FLYERALARM"}]
-    moco.companies[555] = {"id": 555, "iban": "CH7730005236215770010"}  # bad
+    moco.companies[555] = {"id": 555, "iban": "CH6631999223344556670"}  # bad
     purchases = FakePurchaseClient()
     s = build_service(moco=moco, purchases=purchases, ocr=FakeOcr(
         result=make_invoice(iban=None)))
@@ -2745,29 +2745,29 @@ def test_recovered_iban_restores_the_qr_payment_method():
     usable again and the purchase books as a QR-ESR transfer instead of
     degrading to a plain one."""
     moco = FakeMoco()
-    moco.suppliers = [{"id": 555, "name": "energiecheck bern ag"}]
+    moco.suppliers = [{"id": 555, "name": "Energieberatung Muster AG"}]
     moco.companies[555] = {"id": 555, "iban": SUPPLIER_IBAN}
     purchases = FakePurchaseClient()
     s = build_service(moco=moco, purchases=purchases, ocr=FakeOcr(
-        result=make_invoice(supplier_name="energiecheck bern ag", iban=None,
-                            qr_reference="000000000000000000004091456")))
+        result=make_invoice(supplier_name="Energieberatung Muster AG", iban=None,
+                            qr_reference="000000000000000000001234565")))
 
     s.process("create", {"id": 1, "file_url": "https://x/y.pdf"})
 
     created = purchases.creates[0]
     assert created["payment_method"] == "bank_transfer_swiss_qr_esr"
-    assert created["reference"] == "000000000000000000004091456"
+    assert created["reference"] == "000000000000000000001234565"
 
 
 def test_recovered_iban_is_flagged_in_the_ocr_comment():
     """The reviewer is confirming a different claim than 'we read this off
     the document', so the comment has to say which."""
     moco = FakeMoco()
-    moco.suppliers = [{"id": 555, "name": "energiecheck bern ag"}]
+    moco.suppliers = [{"id": 555, "name": "Energieberatung Muster AG"}]
     moco.companies[555] = {"id": 555, "iban": SUPPLIER_IBAN}
     purchases = FakePurchaseClient()
     s = build_service(moco=moco, purchases=purchases, ocr=FakeOcr(
-        result=make_invoice(supplier_name="energiecheck bern ag", iban=None)))
+        result=make_invoice(supplier_name="Energieberatung Muster AG", iban=None)))
 
     s.process("create", {"id": 1, "file_url": "https://x/y.pdf"})
 
@@ -2795,7 +2795,7 @@ def test_qr_reference_without_iban_warns_on_telegram():
     so it has to be said out loud."""
     tg = FakeTelegram()
     s = build_service(ocr=FakeOcr(result=make_invoice(
-        iban=None, qr_reference="000000000000000000004091456")), telegram=tg)
+        iban=None, qr_reference="000000000000000000001234565")), telegram=tg)
 
     s.process("create", {"id": 1, "file_url": "https://x/y.pdf"})
 
@@ -2806,12 +2806,12 @@ def test_qr_reference_without_iban_warns_on_telegram():
 def test_no_warning_once_the_supplier_iban_recovers_it():
     """The fallback ran, so there's nothing inconsistent left to report."""
     moco = FakeMoco()
-    moco.suppliers = [{"id": 555, "name": "energiecheck bern ag"}]
+    moco.suppliers = [{"id": 555, "name": "Energieberatung Muster AG"}]
     moco.companies[555] = {"id": 555, "iban": SUPPLIER_IBAN}
     tg = FakeTelegram()
     s = build_service(moco=moco, telegram=tg, ocr=FakeOcr(
-        result=make_invoice(supplier_name="energiecheck bern ag", iban=None,
-                            qr_reference="000000000000000000004091456")))
+        result=make_invoice(supplier_name="Energieberatung Muster AG", iban=None,
+                            qr_reference="000000000000000000001234565")))
 
     s.process("create", {"id": 1, "file_url": "https://x/y.pdf"})
 
@@ -2835,7 +2835,7 @@ def test_warning_rides_on_the_existing_message():
     """One Telegram per draft — the warning is a suffix, not a second send."""
     tg = FakeTelegram()
     s = build_service(ocr=FakeOcr(result=make_invoice(
-        iban=None, qr_reference="000000000000000000004091456")), telegram=tg)
+        iban=None, qr_reference="000000000000000000001234565")), telegram=tg)
 
     s.process("create", {"id": 1, "file_url": "https://x/y.pdf"})
 
@@ -2990,8 +2990,8 @@ def test_no_collaborator_keeps_the_old_behaviour():
 
 # --- regression: solar purchase 4646039 -------------------------------------
 #
-# A Solarmarkt QR-bill. OCR read the 27-digit QR-reference but not the
-# IBAN beside it (the IBAN ends in a letter — "CH59 3000 5231 1801 9101 U"
+# A supplier QR-bill. OCR read the 27-digit QR-reference but not the
+# IBAN beside it (the IBAN ends in a letter — "CH75 3199 9112 2334 4556 U"
 # — the alphanumeric-account case `_normalize_iban` documents Sonnet
 # mangling). The purchase was booked as a plain `bank_transfer` with the
 # QR-reference DROPPED and no IBAN at all, then auto-released to Bexio in
@@ -3001,22 +3001,22 @@ def test_no_collaborator_keeps_the_old_behaviour():
 # `_payment_method_for` and `_resolve_reference_and_info` both branch on
 # it. This pins the whole payload, not just the IBAN.
 
-SOLARMARKT_IBAN = "CH593000523118019101U"          # real, QR-IBAN (IID 30005)
-SOLARMARKT_QR_REF = "123456000000033908054024177"  # real, 27 digits
+QR_SUPPLIER_IBAN = "CH753199911223344556U"          # invented, QR-IBAN (IID 31999)
+QR_SUPPLIER_QR_REF = "123456000000012345678901236"  # invented, valid check digit
 
 
-def _solarmarkt_service(purchases, **kwargs):
+def _qr_supplier_service(purchases, **kwargs):
     moco = FakeMoco()
-    moco.suppliers = [{"id": 762656480, "name": "Solarmarkt GmbH"}]
-    moco.companies[762656480] = {"id": 762656480, "name": "Solarmarkt GmbH",
-                                 "iban": SOLARMARKT_IBAN}
+    moco.suppliers = [{"id": 762656480, "name": "Muster Solar GmbH"}]
+    moco.companies[762656480] = {"id": 762656480, "name": "Muster Solar GmbH",
+                                 "iban": QR_SUPPLIER_IBAN}
     return build_service(
         moco=moco, purchases=purchases,
         category_resolver=_category_resolver(),
         ocr=FakeOcr(result=make_invoice(
-            supplier_name="Solarmarkt GmbH",
+            supplier_name="Muster Solar GmbH",
             iban=None,                       # the model missed it
-            qr_reference=SOLARMARKT_QR_REF,  # but got the reference
+            qr_reference=QR_SUPPLIER_QR_REF,  # but got the reference
             payment_purpose="Rechnung 5402417",
             confidence=0.93)),
         **kwargs)
@@ -3027,14 +3027,14 @@ def test_regression_4646039_qr_bill_books_with_recovered_iban():
     block: IBAN recovered, QR-ESR payment method, QR-reference kept, and
     auto-released while carrying those correct values."""
     purchases = FakePurchaseClient()
-    s = _solarmarkt_service(purchases)
+    s = _qr_supplier_service(purchases)
 
     result = s.process("create", {"id": 1, "file_url": "https://x/y.pdf"})
 
     created = purchases.creates[0]
-    assert created["iban"] == SOLARMARKT_IBAN
+    assert created["iban"] == QR_SUPPLIER_IBAN
     assert created["payment_method"] == "bank_transfer_swiss_qr_esr"
-    assert created["reference"] == SOLARMARKT_QR_REF
+    assert created["reference"] == QR_SUPPLIER_QR_REF
     # Auto-release must carry the corrected values, not merely happen.
     assert created["tags"] == ["OCR", "Auto"]
     assert result["review_pending"] is False
@@ -3046,15 +3046,15 @@ def test_regression_4646039_hands_the_corrected_purchase_to_bexio():
     purchases = FakePurchaseClient()
     bexio = FakeBexioExpense()
     purchases.purchases_by_id[4001234] = {
-        "id": 4001234, "tags": ["OCR", "Auto"], "iban": SOLARMARKT_IBAN,
-        "reference": SOLARMARKT_QR_REF,
+        "id": 4001234, "tags": ["OCR", "Auto"], "iban": QR_SUPPLIER_IBAN,
+        "reference": QR_SUPPLIER_QR_REF,
     }
-    s = _solarmarkt_service(purchases, bexio_expense=bexio)
+    s = _qr_supplier_service(purchases, bexio_expense=bexio)
 
     s.process("create", {"id": 1, "file_url": "https://x/y.pdf"})
 
     assert len(bexio.synced) == 1
-    assert bexio.synced[0]["iban"] == SOLARMARKT_IBAN
+    assert bexio.synced[0]["iban"] == QR_SUPPLIER_IBAN
 
 
 def test_regression_4646039_without_recovery_the_qr_reference_is_lost():
@@ -3068,8 +3068,8 @@ def test_regression_4646039_without_recovery_the_qr_reference_is_lost():
     s = build_service(moco=moco, purchases=purchases,
                       category_resolver=_category_resolver(),
                       ocr=FakeOcr(result=make_invoice(
-                          supplier_name="Solarmarkt GmbH", iban=None,
-                          qr_reference=SOLARMARKT_QR_REF,
+                          supplier_name="Muster Solar GmbH", iban=None,
+                          qr_reference=QR_SUPPLIER_QR_REF,
                           payment_purpose="Rechnung 5402417")))
 
     s.process("create", {"id": 1, "file_url": "https://x/y.pdf"})
@@ -3117,8 +3117,8 @@ def test_operator_scripts_run_the_iban_fallback(script):
 # `_normalize_qr_reference` nulled it. Nothing can recover it: the
 # reference is per-invoice and exists only on the document.
 
-QR_IBAN = "CH593000523118019101U"        # Solarmarkt, IID 30005
-PLAIN_IBAN = "CH7708836121049112006"     # not in the QR-IBAN range
+QR_IBAN = "CH753199911223344556U"        # IID 31999
+PLAIN_IBAN = "CH6609999000987654321"     # not in the QR-IBAN range
 
 
 def test_qr_iban_without_reference_warns_on_telegram():
@@ -3135,7 +3135,7 @@ def test_qr_iban_without_reference_warns_on_telegram():
 def test_qr_iban_with_reference_does_not_warn():
     tg = FakeTelegram()
     s = build_service(telegram=tg, ocr=FakeOcr(result=make_invoice(
-        iban=QR_IBAN, qr_reference="123456000000033908054024177")))
+        iban=QR_IBAN, qr_reference="123456000000012345678901236")))
 
     s.process("create", {"id": 1, "file_url": "https://x/y.pdf"})
 
@@ -3159,7 +3159,7 @@ def test_the_two_qr_warnings_are_mutually_exclusive():
     both fire, and one Telegram per draft stays the rule."""
     tg = FakeTelegram()
     s = build_service(telegram=tg, ocr=FakeOcr(result=make_invoice(
-        iban=None, qr_reference="123456000000033908054024177")))
+        iban=None, qr_reference="123456000000012345678901236")))
 
     s.process("create", {"id": 1, "file_url": "https://x/y.pdf"})
 
@@ -3173,13 +3173,13 @@ def test_recovered_qr_iban_without_reference_still_warns():
     so the bill LOOKS more complete than it is — the warning is the only
     signal that it cannot actually be paid."""
     moco = FakeMoco()
-    moco.suppliers = [{"id": 762656480, "name": "Solarmarkt GmbH"}]
+    moco.suppliers = [{"id": 762656480, "name": "Muster Solar GmbH"}]
     moco.companies[762656480] = {"id": 762656480, "iban": QR_IBAN}
     purchases = FakePurchaseClient()
     tg = FakeTelegram()
     s = build_service(moco=moco, purchases=purchases, telegram=tg,
                       ocr=FakeOcr(result=make_invoice(
-                          supplier_name="Solarmarkt GmbH",
+                          supplier_name="Muster Solar GmbH",
                           iban=None, qr_reference=None)))
 
     s.process("create", {"id": 1, "file_url": "https://x/y.pdf"})
@@ -3196,14 +3196,14 @@ def test_recovered_qr_iban_without_reference_is_held_not_released():
     cannot be paid. It must not reach Bexio on its own — a warning alone
     would leave an unexecutable Zahlungsausgang sitting there."""
     moco = FakeMoco()
-    moco.suppliers = [{"id": 762656480, "name": "Solarmarkt GmbH"}]
+    moco.suppliers = [{"id": 762656480, "name": "Muster Solar GmbH"}]
     moco.companies[762656480] = {"id": 762656480, "iban": QR_IBAN}
     purchases = FakePurchaseClient()
     bexio = FakeBexioExpense()
     s = build_service(moco=moco, purchases=purchases, bexio_expense=bexio,
                       category_resolver=_category_resolver(),
                       ocr=FakeOcr(result=make_invoice(
-                          supplier_name="Solarmarkt GmbH", iban=None,
+                          supplier_name="Muster Solar GmbH", iban=None,
                           qr_reference=None, confidence=0.95)))
 
     result = s.process("create", {"id": 1, "file_url": "https://x/y.pdf"})

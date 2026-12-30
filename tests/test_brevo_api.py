@@ -102,7 +102,7 @@ def test_add_to_list_treats_400_already_in_list_as_success(brevo, monkeypatch):
     doesn't exist"}` when the contact is already a list member. From our
     perspective the desired state already holds, so add_to_list must NOT
     raise — otherwise every re-sync of a known contact logs a stack trace
-    (observed in prod for ev.aschwanden@gmail.com)."""
+    (observed in prod)."""
     import io
 
     body = (b'{"code":"invalid_parameter","message":"Contact already in list '
@@ -113,10 +113,10 @@ def test_add_to_list_treats_400_already_in_list_as_success(brevo, monkeypatch):
                                  fp=io.BytesIO(body))
 
     monkeypatch.setattr(brevo_mod.urlrequest, "urlopen", fake_urlopen)
-    result = brevo.add_to_list(5, ["ev.aschwanden@gmail.com"])
+    result = brevo.add_to_list(5, ["erika.muster@example.com"])
     assert result["already_in_list"] is True
     assert result["brevo_status"] == 400
-    assert result["contacts"]["failure"] == ["ev.aschwanden@gmail.com"]
+    assert result["contacts"]["failure"] == ["erika.muster@example.com"]
 
 
 def test_add_to_list_reraises_other_400s(brevo, monkeypatch):

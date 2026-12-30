@@ -25,14 +25,14 @@ That subject is thrown away today. It shouldn't be, for two reasons:
 Sampled across both accounts (`GET /purchases/drafts`):
 
 - The discriminator is **`email_from`, not `user`**. Solar draft 3213194
-  is an email Romain *forwarded*: it carries `email_from` **and**
-  `user: Romain Kälin`. Keying on `user` would misread email Subject
+  is an email Anna *forwarded*: it carries `email_from` **and**
+  `user: Anna Müller`. Keying on `user` would misread email Subject
   headers as operator input.
 - Roughly **half of manual subjects are worthless file names**, and it
   splits by account: all 7 live skyr manual drafts carry a real subject
-  ("Mittagessen 20.8.", "Geschäftsessen mit Beraterin E. Aschwanden"),
+  ("Mittagessen 20.8.", "Geschäftsessen mit Beraterin E. Muster"),
   while all 3 solar ones are browser file names
-  ("trennscheibenblätter.pdf", "260731 CKW Meierhofweg10 Rechnung  600
+  ("trennscheibenblätter.pdf", "260731 CKW Musterhofweg10 Rechnung  600
   949 594.pdf").
 - Moco appends "(ohne PDF-Beleg)" to the title of an attachment-less
   draft. Those are already handled upstream by `_is_notification_subject`.
@@ -43,8 +43,8 @@ Sampled across both accounts (`GET /purchases/drafts`):
 The subject is passed to Claude as context and the merge comes back as a
 new field. Chosen over deterministic concatenation because the useful-vs-
 filename call needs the document in hand, and because a fixed template
-("<subject> — <description>") produces `260731 CKW Meierhofweg10 Rechnung
-600 949 594.pdf — Stromrechnung` on every solar upload. Cost is ~20 extra
+("<subject> — <description>") produces `260731 CKW Musterhofweg10 Rechnung
+600 123 456.pdf — Stromrechnung` on every solar upload. Cost is ~20 extra
 input tokens on a call that already happens; no second request.
 
 Accepted trade-off: the title is no longer byte-predictable, so tests
@@ -140,7 +140,7 @@ Live dry-runs through `scripts/test_ocr_create_purchase.py`:
 
 | draft | subject | `description` (document) | `position_title` (booked) |
 |---|---|---|---|
-| skyr 3216692 | `Mittagessen 20.8.` | Restaurantbeleg Küche/Bar, Barzahlung per Debit Mastercard | **Mittagessen 20.8. — Ligu Lehm, Bern** |
+| skyr 3216692 | `Mittagessen 20.8.` | Restaurantbeleg Küche/Bar, Barzahlung per Debit Mastercard | **Mittagessen 20.8. — Restaurant Muster, Bern** |
 | solar 2916828 | `trennscheibenblätter.pdf` | Trennscheiben Alu 125mm, Inox 115x1, Proteinriegel Banane | Trennscheiben Alu 125mm, Inox 115x1, Proteinriegel Banane |
 
 The file-name subject was dropped as intended (`position_title` ==

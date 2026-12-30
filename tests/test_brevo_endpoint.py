@@ -299,7 +299,7 @@ def test_already_in_list_400_does_not_fail_endpoint(brevo_client, monkeypatch):
 
     client, state = brevo_client
     # Have the lookup HIT so we go through the update path (matches the
-    # ev.aschwanden case where the contact already existed).
+    # case where the contact already existed).
     state["lookup_response"] = {"id": 9001, "email": "max@muster.example"}
 
     # Wrap the existing stub so the list-add specifically returns 400.

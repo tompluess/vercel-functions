@@ -1,11 +1,11 @@
 {
   "id": 4294457,
   "identifier": "E260107",
-  "receipt_identifier": "80572997",
-  "title": "Aircondition - Rechnung 80572997",
+  "receipt_identifier": "80123456",
+  "title": "Aircondition - Rechnung 80123456",
   "info": "",
-  "iban": "CH7030000001857721765",
-  "reference": "940000201026332300805729978",
+  "iban": "CH7231999000111222333",
+  "reference": "990000000000000000801234565",
   "date": "2026-05-27",
   "due_date": "2026-05-15",
   "service_period_from": "2026-05-01",
@@ -13,20 +13,20 @@
   "status": "pending",
   "partially_paid": false,
   "payment_method": "bank_transfer_swiss_qr_esr",
-  "net_total": 211.36,
-  "gross_total": 228.48,
+  "net_total": 200.00,
+  "gross_total": 216.20,
   "currency": "CHF",
-  "file_url": "https://mocoapp-data.de1.infra.everii.io/objects/objects%2Faccounts%2F001e273d-b5e6-4bc3-9ff3-25c198249962%2Fdocuments%2F40069661%2F848d8f3aca3e49bc.pdf/848d8f3aca3e49bc.pdf?ai=001e273d-b5e6-4bc3-9ff3-25c198249962&ex=1780351199&s=ZsoBZVeU2hEPPrH7DLAWCfL2EoQ5q7onGUbgZdSf8js",
+  "file_url": "https://data.mocoapp.com/objects/dummy.pdf?sig=abc",
   "custom_properties": {},
   "tags": [],
   "company": {
     "id": 762286389,
     "name": "Digitec Galaxus",
-    "iban": "CH7030000001857721765"
+    "iban": "CH7231999000111222333"
   },
   "payments": [],
   "user": {
-    "id": 933719353,
+    "id": 100000002,
     "firstname": "Max",
     "lastname": "Muster"
   },
@@ -36,9 +36,9 @@
   "items": [
     {
       "id": 5413788,
-      "title": "Aircondition - Rechnung 80572997",
-      "net_total": 211.36,
-      "tax_total": 17.12,
+      "title": "Aircondition - Rechnung 80123456",
+      "net_total": 200.00,
+      "tax_total": 16.20,
       "tax": 8.1,
       "vat": {
         "id": 110529,
@@ -50,7 +50,7 @@
         "code": null
       },
       "tax_included": true,
-      "gross_total": 228.48,
+      "gross_total": 216.20,
       "category": {
         "id": 97249,
         "name": "Büromaterial",

@@ -289,9 +289,9 @@ def test_omitted_vat_argument_keeps_the_old_behaviour():
 # exists only on the document, so there is nothing to recover from and a
 # human has to read it off the paper.
 
-QR_IBAN = "CH593000523118019101U"        # Solarmarkt, IID 30005
-PLAIN_IBAN = "CH7708836121049112006"     # IID outside the QR range
-QR_REFERENCE = "123456000000033908054024177"
+QR_IBAN = "CH753199911223344556U"        # IID 31999
+PLAIN_IBAN = "CH6609999000987654321"     # IID outside the QR range
+QR_REFERENCE = "123456000000012345678901236"
 
 
 def test_qr_iban_without_reference_is_held():

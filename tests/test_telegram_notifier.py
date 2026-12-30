@@ -31,7 +31,7 @@ def calls(monkeypatch):
 
 @pytest.fixture
 def notifier():
-    return TelegramNotifier(bot_token="123:ABC", chat_id="-1002342319319")
+    return TelegramNotifier(bot_token="123:ABC", chat_id="-1001234567890")
 
 
 def test_notify_posts_to_send_message_with_token_in_path(notifier, calls):
@@ -41,7 +41,7 @@ def test_notify_posts_to_send_message_with_token_in_path(notifier, calls):
     # Bot token rides in the URL path; chat + text in the JSON body.
     assert call["url"] == "https://api.telegram.org/bot123:ABC/sendMessage"
     assert call["method"] == "POST"
-    assert call["payload"] == {"chat_id": "-1002342319319", "text": "boom"}
+    assert call["payload"] == {"chat_id": "-1001234567890", "text": "boom"}
 
 
 def test_notify_swallows_http_error_and_returns_false(notifier, monkeypatch):

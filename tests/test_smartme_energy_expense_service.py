@@ -20,7 +20,7 @@ from api.smartme_project_matcher import SmartmeProjectMatcher
 
 PDF_BYTES = b"%PDF-1.4 smartme-test"
 
-# Mirrors the real Leimbach draft (3070959) + its billing PDF.
+# Mirrors the shape of draft 3070959 + its billing PDF, values invented.
 DRAFT_BODY = {
     "id": 3070959,
     "title": "smart-me: Ihre Energiekostenabrechnung",
@@ -32,21 +32,21 @@ DRAFT_BODY = {
 
 PROJECTS = [
     {"id": 947440794,
-     "name": "Hauptstrasse 33, Leimbach, Solarstrom Eigenverbrauch",
+     "name": "Hauptstrasse 33, Beispielwil, Solarstrom Eigenverbrauch",
      "tags": ["Contracting", "Eigenverbrauch", "Stromproduktion"]},
-    {"id": 947749060, "name": "ZEV Strombezug, Blumenrain 1, Oberkirch",
+    {"id": 947749060, "name": "ZEV Strombezug, Rosenweg 1, Musterdorf",
      "tags": ["ZEV"]},
 ]
 
 
 def make_bill(**overrides) -> EnergyBillData:
     base = dict(
-        objekt="Gesamtverbrauch (Hauptstrasse 33 Leimbach)",
-        net_amount=558.09,
+        objekt="Gesamtverbrauch (Hauptstrasse 33 Beispielwil)",
+        net_amount=512.34,
         period_from="2026-01-01",
         period_to="2026-06-30",
         invoice_date="2026-07-05",
-        invoice_number="10007",
+        invoice_number="10001",
         confidence=0.95,
     )
     base.update(overrides)
@@ -179,7 +179,7 @@ def test_detection_survives_non_string_fields():
 def test_regular_invoice_draft_is_not_detected():
     assert is_smartme_draft({
         "id": 1, "title": "Rechnung R-2026-042",
-        "email_from": "billing@flyeralarm.de",
+        "email_from": "billing@flyeralarm.example",
         "email_body": "Anbei Ihre Rechnung.",
     }) is False
 
@@ -205,7 +205,7 @@ def test_happy_path_creates_expense_on_eigenverbrauch_project():
     assert payload["title"] == "Solarstrom Eigenverbrauch gemäss Beilage"
     assert payload["quantity"] == 1
     assert payload["unit"] == "Netto"
-    assert payload["unit_price"] == 558.09
+    assert payload["unit_price"] == 512.34
     assert payload["unit_cost"] == 0
     assert payload["billable"] is True
     assert payload["budget_relevant"] is True
@@ -219,14 +219,14 @@ def test_happy_path_creates_expense_on_eigenverbrauch_project():
     assert len(tg.messages) == 1
     assert "verbucht" in tg.messages[0]
     assert "Hauptstrasse 33" in tg.messages[0]
-    assert "558.09" in tg.messages[0]
+    assert "512.34" in tg.messages[0]
     assert "2026-01-01 – 2026-06-30" in tg.messages[0]
     assert moco.comments == []
 
 
 def test_zev_project_gets_netzstrom_title():
     moco = FakeMoco()
-    ocr = FakeOcr(result=make_bill(objekt="Blumenrain 1 (Oberkirch)"))
+    ocr = FakeOcr(result=make_bill(objekt="Rosenweg 1 (Musterdorf)"))
     s = build_service(moco=moco, ocr=ocr)
     result = s.process_draft(DRAFT_BODY)
     assert result["project_id"] == 947749060
@@ -322,12 +322,12 @@ def test_unmatched_objekt_keeps_draft_with_comment_and_alert():
 def test_ambiguous_objekt_reports_candidate_count():
     tg = FakeTelegram()
     projects = [
-        {"id": 1, "name": "ZEV Strombezug, Blumenrain 1, Oberkirch",
+        {"id": 1, "name": "ZEV Strombezug, Rosenweg 1, Musterdorf",
          "tags": ["ZEV"]},
-        {"id": 2, "name": "ZEV Strombezug, Blumenrain 3, Oberkirch",
+        {"id": 2, "name": "ZEV Strombezug, Rosenweg 3, Musterdorf",
          "tags": ["ZEV"]},
     ]
-    ocr = FakeOcr(result=make_bill(objekt="Blumenrain (Oberkirch)"))
+    ocr = FakeOcr(result=make_bill(objekt="Rosenweg (Musterdorf)"))
     s = build_service(ocr=ocr, telegram=tg, projects=projects)
     result = s.process_draft(DRAFT_BODY)
     assert result["skipped"] == "smartme_project_unmatched"
